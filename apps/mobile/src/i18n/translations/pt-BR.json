@@ -14209,6 +14209,8 @@
   "20102b1884591f73": "Nenhum agente ainda",
   "c3a48b9bbe9004ae": "Mostrar uso consumido",
   "9fb5b0ab2b41bf4d": "Preencher as barras de limite de 0% a 100% usado em vez de esvaziar a cota restante.",
+  "193ee55819944e2f": "Mostrar o uso abaixo da caixa de mensagem",
+  "ea8d7a882da03bf7": "Mostra os limites de uso e o contexto usado em uma linha abaixo da caixa de mensagem.",
   "e888395725d21116": [
     {
       "i": 1,

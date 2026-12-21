@@ -13992,6 +13992,8 @@
   "20102b1884591f73": "No agents yet",
   "c3a48b9bbe9004ae": "Show usage consumed",
   "9fb5b0ab2b41bf4d": "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
+  "193ee55819944e2f": "Show usage under the composer",
+  "ea8d7a882da03bf7": "Show usage limits and context used in a line under the message box.",
   "e888395725d21116": [
     {
       "i": 1,

@@ -15319,6 +15319,8 @@
   "20102b1884591f73": "Brak agentów",
   "c3a48b9bbe9004ae": "Pokaż wykorzystane limity",
   "9fb5b0ab2b41bf4d": "Wypełniaj paski limitów od 0% do 100% wykorzystania zamiast zmniejszać pozostały limit.",
+  "193ee55819944e2f": "Pokaż zużycie pod polem wiadomości",
+  "ea8d7a882da03bf7": "Pokazuje limity użycia i wykorzystany kontekst w jednym wierszu pod polem wiadomości.",
   "e888395725d21116": [
     {
       "i": 1,

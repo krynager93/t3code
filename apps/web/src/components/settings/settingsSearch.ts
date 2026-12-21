@@ -900,6 +900,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage limits bars direction used remaining quota percent")],
   },
   {
+    id: "composer-usage-meter",
+    title: msg("Show usage under the composer"),
+    to: "/settings/general",
+    searchTerms: [msg("usage limits meter context tokens composer footer")],
+  },
+  {
     id: "time-format",
     title: msg("Time format"),
     to: "/settings/general",
