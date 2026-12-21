@@ -12588,6 +12588,21 @@
   "b2ec7dff2dde1179": "Eingereihte Nachricht wird bearbeitet",
   "3cf5edff32d8b019": "Nutzungslimits ausblenden",
   "3b83ac2c1d6ca9ae": "Nutzungslimits",
+  "07937f191225f79b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Konto"],
+        "other": [["count"], " Konten"]
+      }
+    ]
+  ],
+  "c56ef41249d59a0b": [["label"], " ", ["percent"], "% verbraucht"],
+  "55146249e1b2ea95": [["label"], " ", ["percent"], "% übrig"],
+  "ae0bb36476993cda": ["Kontext ", ["used"]],
+  "578324e02f2b8851": ["Kontext ", ["used"], " / ", ["max"]],
+  "acb47060989eae0a": ["Nutzung: ", ["summary"]],
   "bf0454a93bc145ac": "Wähle ein Datum und eine Uhrzeit in der Zukunft.",
   "77c421d90fa5745b": "Art des Zurückstellens",
   "66f7a4348b77956c": "Dauer",

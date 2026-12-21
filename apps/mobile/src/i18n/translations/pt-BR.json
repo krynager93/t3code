@@ -12547,6 +12547,21 @@
   "b2ec7dff2dde1179": "Editando mensagem da fila",
   "3cf5edff32d8b019": "Dispensar limites de uso",
   "3b83ac2c1d6ca9ae": "Limites de uso",
+  "07937f191225f79b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conta"],
+        "other": [["count"], " contas"]
+      }
+    ]
+  ],
+  "c56ef41249d59a0b": [["label"], " ", ["percent"], "% usado"],
+  "55146249e1b2ea95": [["label"], " ", ["percent"], "% restante"],
+  "ae0bb36476993cda": ["Contexto ", ["used"]],
+  "578324e02f2b8851": ["Contexto ", ["used"], " / ", ["max"]],
+  "acb47060989eae0a": ["Uso: ", ["summary"]],
   "bf0454a93bc145ac": "Escolha uma data e hora no futuro.",
   "77c421d90fa5745b": "Modo de adiamento",
   "66f7a4348b77956c": "Quantidade da duração",

@@ -12610,6 +12610,21 @@
   "b2ec7dff2dde1179": "Modification d’un message en file d’attente",
   "3cf5edff32d8b019": "Masquer les limites d’utilisation",
   "3b83ac2c1d6ca9ae": "Limites d’utilisation",
+  "07937f191225f79b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " compte"],
+        "other": [["count"], " comptes"]
+      }
+    ]
+  ],
+  "c56ef41249d59a0b": [["label"], " ", ["percent"], "% utilisé"],
+  "55146249e1b2ea95": [["label"], " ", ["percent"], "% restant"],
+  "ae0bb36476993cda": ["Contexte ", ["used"]],
+  "578324e02f2b8851": ["Contexte ", ["used"], " / ", ["max"]],
+  "acb47060989eae0a": ["Utilisation: ", ["summary"]],
   "bf0454a93bc145ac": "Choisissez une date et une heure dans le futur.",
   "77c421d90fa5745b": "Mode de report",
   "66f7a4348b77956c": "Durée",
