@@ -612,6 +612,10 @@
       "types": "./src/state/contextWindow.ts",
       "default": "./src/state/contextWindow.ts"
     },
+    "./state/usage-meter": {
+      "types": "./src/state/usageMeter.ts",
+      "default": "./src/state/usageMeter.ts"
+    },
     "./state/thread-subagents": {
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"

@@ -307,6 +307,44 @@ export function shouldOfferResumeCompaction(input: {
   return availableAt !== null && Number.isFinite(now) && now >= availableAt;
 }
 
+type ProjectionContextInput = {
+  readonly projection: Pick<
+    ThreadStructure,
+    "thread" | "contextTransfers" | "providerThreads" | "providerTurns" | "runs" | "attempts"
+  >;
+  readonly visibleTurnItems: ReadonlyArray<{ readonly item: ThreadStructureTurnItem }>;
+  readonly selection: ModelSelection;
+};
+
+function resolveProjectionContext(input: ProjectionContextInput) {
+  const { projection } = input;
+  const activeProviderThreadId = projection.thread.activeProviderThreadId;
+  const providerThread = projection.providerThreads.find(
+    (thread) => thread.id === activeProviderThreadId,
+  );
+  const liveUsage = latestProviderTurnTokenUsage(
+    keptProviderTurns(projection).filter(
+      (turn) => turn.providerThreadId === activeProviderThreadId,
+    ),
+    input.selection.instanceId === projection.thread.modelSelection.instanceId ? projection : null,
+    providerThread,
+  );
+  return {
+    liveUsage,
+    contextWindow: deriveLatestContextWindowSnapshot(
+      input.visibleTurnItems,
+      liveUsage,
+      providerThread,
+    ),
+  };
+}
+
+export function projectionContextWindow(
+  input: ProjectionContextInput,
+): ContextWindowSnapshot | null {
+  return resolveProjectionContext(input).contextWindow;
+}
+
 /**
  * The tokens a plain send into an idle thread compacts first, as web's composer does under
  * "When you return", or null when it sends as is. Web reads the same state for its "Compact and
@@ -368,22 +406,7 @@ export function compactBeforeSendTokens(input: {
   ) {
     return null;
   }
-  const activeProviderThreadId = projection.thread.activeProviderThreadId;
-  const providerThread = projection.providerThreads.find(
-    (thread) => thread.id === activeProviderThreadId,
-  );
-  const liveUsage = latestProviderTurnTokenUsage(
-    keptProviderTurns(projection).filter(
-      (turn) => turn.providerThreadId === activeProviderThreadId,
-    ),
-    input.selection.instanceId === projection.thread.modelSelection.instanceId ? projection : null,
-    providerThread,
-  );
-  const contextWindow = deriveLatestContextWindowSnapshot(
-    input.visibleTurnItems,
-    liveUsage,
-    providerThread,
-  );
+  const { contextWindow, liveUsage } = resolveProjectionContext(input);
   return contextWindow !== null &&
     shouldOfferResumeCompaction({
       provider: provider.driver,
