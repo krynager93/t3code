@@ -39,23 +39,23 @@ export function deriveUsageMeter(input: {
   readonly contextWindow: ContextWindowSnapshot | null;
   readonly now: number;
 }): UsageMeter | null {
-  const accounts = (input.report?.accounts ?? []).filter(
-    ({ limits }) => limits.unavailable === undefined && limits.needsUsageAccess !== true,
-  );
-  const merged = new Map<string, { label: string; usedPercent: number; resetsAt?: string }>();
-  for (const account of accounts) {
-    for (const window of sortUsageWindows(account.driver, account.limits.windows)) {
-      const current = merged.get(window.id);
-      if (current === undefined || window.usedPercent < current.usedPercent) {
-        merged.set(window.id, {
-          label: window.label,
-          usedPercent: window.usedPercent,
-          ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
-        });
-      }
+  const candidates = (input.report?.accounts ?? [])
+    .filter(({ limits }) => limits.unavailable === undefined && limits.needsUsageAccess !== true)
+    .map((account) => ({
+      account,
+      windows: sortUsageWindows(account.driver, account.limits.windows),
+    }))
+    .filter(({ windows }) => windows.length > 0);
+  let chosen: (typeof candidates)[number] | null = null;
+  let chosenScore = Infinity;
+  for (const candidate of candidates) {
+    const score = Math.max(...candidate.windows.map(({ usedPercent }) => usedPercent));
+    if (score < chosenScore) {
+      chosen = candidate;
+      chosenScore = score;
     }
   }
-  const windows = [...merged].slice(0, MAX_WINDOWS).map(([id, window]) => ({ id, ...window }));
+  const windows = (chosen?.windows ?? []).slice(0, MAX_WINDOWS);
 
   let nextReset: { readonly at: string; readonly time: number } | null = null;
   for (const { resetsAt } of windows) {
@@ -69,8 +69,8 @@ export function deriveUsageMeter(input: {
   if (windows.length === 0 && context === null) return null;
 
   return {
-    accountLabel: accounts.length === 1 ? (accounts[0]?.label ?? null) : null,
-    accountCount: accounts.length,
+    accountLabel: candidates.length === 1 ? (candidates[0]?.account.label ?? null) : null,
+    accountCount: candidates.length,
     windows: windows.map(({ id, label, usedPercent }) => ({
       id,
       label,

@@ -130,9 +130,9 @@ export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   return preferences.value.usageLimitsShowUsed === true;
 });
 
-export const composerUsageMeterEnabledAtom = Atom.make((get): boolean => {
+export const composerUsageMeterEnabledAtom = Atom.make((get): boolean | null => {
   const preferences = get(mobilePreferencesAtom);
-  if (!AsyncResult.isSuccess(preferences)) return true;
+  if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
   return preferences.value.composerUsageMeterEnabled !== false;
 });
 

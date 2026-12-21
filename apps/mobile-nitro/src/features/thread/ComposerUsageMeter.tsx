@@ -8,7 +8,7 @@ import { formatTokens } from "@t3tools/shared/usageFormat";
 import { msg, part, plural } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
-import { useMessages } from "../../i18n/messages.ts";
+import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -34,6 +34,7 @@ function UsageMeterLine(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const locale = useFormattingLocale();
   const picks = useThreadPicks(props.threadRef);
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const now = useNowMinuteMs();
@@ -50,17 +51,14 @@ function UsageMeterLine(props: {
           }),
   );
   if (selection === null || config === null) return null;
-  const meter = deriveUsageMeter({
-    report: collectProviderUsageLimits(
-      selection.instanceId,
-      config.providers,
-      config.usageLimitSources ?? [],
-      now,
-      selection.model,
-    ),
-    contextWindow,
+  const report = collectProviderUsageLimits(
+    selection.instanceId,
+    config.providers,
+    config.usageLimitSources ?? [],
     now,
-  });
+    selection.model,
+  );
+  const meter = deriveUsageMeter({ report, contextWindow, now });
   if (meter === null) return null;
 
   const levelColor: Record<UsageMeterLevel, string> = {
@@ -99,32 +97,37 @@ function UsageMeterLine(props: {
     segments.push({ key: "reset", level: "normal", text: m(msg`resets in ${{ duration }}`) });
   }
   if (context !== null) {
-    const used = formatTokens(context.usedTokens);
+    const used = formatTokens(context.usedTokens, locale);
     segments.push({
       key: "context",
       level: context.level,
       text:
         context.maxTokens === null
           ? m(msg`Context ${{ used }}`)
-          : m(msg`Context ${{ used }} / ${{ max: formatTokens(context.maxTokens) }}`),
+          : m(msg`Context ${{ used }} / ${{ max: formatTokens(context.maxTokens, locale) }}`),
     });
   }
 
+  const line = (
+    <View layout={{ flexDirection: "row", overflow: "hidden" }}>
+      {segments.map((segment, index) => (
+        <Text
+          key={segment.key}
+          fontSize={12}
+          numberOfLines={1}
+          color={levelColor[segment.level]}
+          layout={{ flexShrink: index === segments.length - 1 ? 1 : 0 }}
+        >
+          {index > 0 ? ` · ${segment.text}` : segment.text}
+        </Text>
+      ))}
+    </View>
+  );
+  const layout = { paddingLeft: 16, paddingRight: 16, paddingTop: 6 };
+  if (report === null) return <View layout={layout}>{line}</View>;
   return (
-    <Pressable onPress={props.onOpen} layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 6 }}>
-      <View layout={{ flexDirection: "row", overflow: "hidden" }}>
-        {segments.map((segment, index) => (
-          <Text
-            key={segment.key}
-            fontSize={12}
-            numberOfLines={1}
-            color={levelColor[segment.level]}
-            layout={{ flexShrink: index === segments.length - 1 ? 1 : 0 }}
-          >
-            {index > 0 ? ` · ${segment.text}` : segment.text}
-          </Text>
-        ))}
-      </View>
+    <Pressable onPress={props.onOpen} layout={layout}>
+      {line}
     </Pressable>
   );
 }

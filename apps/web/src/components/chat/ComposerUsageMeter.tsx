@@ -105,11 +105,7 @@ export function ComposerUsageMeter({
 
   if (onOpen === undefined) {
     return (
-      <div
-        data-slot="composer-usage-meter"
-        aria-label={gt`Usage: ${{ summary }}`}
-        className={className}
-      >
+      <div data-slot="composer-usage-meter" className={className}>
         {content}
       </div>
     );
@@ -150,17 +146,14 @@ export function ComposerUsageMeterLine({
   const nowMinute = useNowMinute();
   if (!enabled || providerInstanceId === null) return null;
   const now = Date.parse(`${nowMinute}:00Z`);
-  const meter = deriveUsageMeter({
-    report: collectProviderUsageLimits(providerInstanceId, providers, sources, now, model),
-    contextWindow,
-    now,
-  });
+  const report = collectProviderUsageLimits(providerInstanceId, providers, sources, now, model);
+  const meter = deriveUsageMeter({ report, contextWindow, now });
   return (
     <ComposerUsageMeter
       meter={meter}
       showUsed={showUsed}
       timestampFormat={timestampFormat}
-      onOpen={onOpen}
+      onOpen={report === null ? undefined : onOpen}
     />
   );
 }

@@ -6,7 +6,7 @@ import { collectProviderUsageLimits, usageLimitDisplayPercent } from "@t3tools/s
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { part, plural, useGT, useMessages } from "gt-react-native";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -37,19 +37,16 @@ export function ComposerUsageMeter({
   const locale = useFormattingLocale();
   const enabled = useAtomValue(composerUsageMeterEnabledAtom);
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
-  const now = useNowMinuteMs(enabled);
-  if (!enabled) return null;
-  const meter = deriveUsageMeter({
-    report: collectProviderUsageLimits(
-      selection.instanceId,
-      providers,
-      sources,
-      now,
-      selection.model,
-    ),
-    contextWindow,
+  const now = useNowMinuteMs(enabled === true);
+  if (enabled !== true) return null;
+  const report = collectProviderUsageLimits(
+    selection.instanceId,
+    providers,
+    sources,
     now,
-  });
+    selection.model,
+  );
+  const meter = deriveUsageMeter({ report, contextWindow, now });
   if (meter === null) return null;
 
   const { accountCount, accountLabel, windows, nextResetAt, context } = meter;
@@ -93,6 +90,17 @@ export function ComposerUsageMeter({
   }
   const summary = segments.map((segment) => segment.text).join(" · ");
 
+  const line = (
+    <Text numberOfLines={1} className="text-xs text-foreground-tertiary">
+      {segments.map((segment, index) => (
+        <Text key={segment.key} className={LEVEL_CLASS[segment.level] || undefined}>
+          {index > 0 ? " · " : ""}
+          {segment.text}
+        </Text>
+      ))}
+    </Text>
+  );
+  if (report === null) return <View className="px-4 pt-1.5">{line}</View>;
   return (
     <Pressable
       accessibilityRole="button"
@@ -100,14 +108,7 @@ export function ComposerUsageMeter({
       onPress={onOpen}
       className="px-4 pt-1.5 active:opacity-60"
     >
-      <Text numberOfLines={1} className="text-xs text-foreground-tertiary">
-        {segments.map((segment, index) => (
-          <Text key={segment.key} className={LEVEL_CLASS[segment.level] || undefined}>
-            {index > 0 ? " · " : ""}
-            {segment.text}
-          </Text>
-        ))}
-      </Text>
+      {line}
     </Pressable>
   );
 }

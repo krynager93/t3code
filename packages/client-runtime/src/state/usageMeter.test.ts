@@ -86,19 +86,50 @@ describe("deriveUsageMeter", () => {
     });
   });
 
-  it("multiple accounts keep the window with the most headroom", () => {
+  it("multiple accounts show the single account with the freest binding window", () => {
     const meter = deriveUsageMeter({
       report: report(
-        account("a", "One", { windows: [window("5h", "5h", 90, at(HOUR))] }),
-        account("b", "Two", { windows: [window("5h", "5h", 30, at(2 * HOUR))] }),
+        account("a", "One", {
+          windows: [window("5h", "5h", 0, at(HOUR)), window("weekly", "Weekly", 100, at(2 * DAY))],
+        }),
+        account("b", "Two", {
+          windows: [
+            window("5h", "5h", 97, at(2 * HOUR)),
+            window("weekly", "Weekly", 20, at(3 * DAY)),
+          ],
+        }),
       ),
       contextWindow: null,
       now: NOW,
     });
     expect(meter?.accountLabel).toBeNull();
     expect(meter?.accountCount).toBe(2);
-    expect(meter?.windows).toEqual([{ id: "5h", label: "5h", usedPercent: 30, level: "normal" }]);
+    expect(meter?.windows).toEqual([
+      { id: "5h", label: "5h", usedPercent: 97, level: "critical" },
+      { id: "weekly", label: "Weekly", usedPercent: 20, level: "normal" },
+    ]);
     expect(meter?.nextResetAt).toBe(at(2 * HOUR));
+  });
+
+  it("multiple accounts pick the clearly freer one and break ties by report order", () => {
+    const free = deriveUsageMeter({
+      report: report(
+        account("a", "One", { windows: [window("5h", "5h", 90)] }),
+        account("b", "Two", { windows: [window("5h", "5h", 30)] }),
+      ),
+      contextWindow: null,
+      now: NOW,
+    });
+    expect(free?.windows.map(({ usedPercent }) => usedPercent)).toEqual([30]);
+    const tie = deriveUsageMeter({
+      report: report(
+        account("a", "One", { windows: [window("first", "First", 50)] }),
+        account("b", "Two", { windows: [window("second", "Second", 50)] }),
+      ),
+      contextWindow: null,
+      now: NOW,
+    });
+    expect(tie?.windows.map(({ id }) => id)).toEqual(["first"]);
   });
 
   it("skips unavailable accounts", () => {

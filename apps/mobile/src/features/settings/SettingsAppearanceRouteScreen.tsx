@@ -56,8 +56,8 @@ export function SettingsAppearanceRouteScreen() {
           <SettingsSwitchRow
             label={gt`Show usage under the composer`}
             subtitle={gt`Show usage limits and context used in a line under the message box.`}
-            disabled={showUsed === null}
-            value={composerUsageMeterEnabled}
+            disabled={composerUsageMeterEnabled === null}
+            value={composerUsageMeterEnabled === true}
             onValueChange={(value) => void savePreferences({ composerUsageMeterEnabled: value })}
           />
           <SettingsRow icon="text.alignleft" label={gt`Thread rows`} target="SettingsThreadRows" />
