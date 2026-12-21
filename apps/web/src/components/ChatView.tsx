@@ -424,6 +424,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ComposerUsageMeterLine } from "./chat/ComposerUsageMeter";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -4660,6 +4661,23 @@ export default function ChatView(props: ChatViewProps) {
                                 onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
                               />
                             )}
+                            {composerMounted ? (
+                              <ComposerUsageMeterLine
+                                providerInstanceId={activeProviderInstanceId}
+                                providers={providerStatuses}
+                                sources={
+                                  serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                }
+                                model={activeUsageModel}
+                                contextWindow={activeContextWindow}
+                                timestampFormat={timestampFormat}
+                                onOpen={
+                                  usageLimitsOffered && usageLimitsKey !== null
+                                    ? openUsageLimits
+                                    : undefined
+                                }
+                              />
+                            ) : null}
                           </div>
                         </ComposerSurface.Host>
                         <div className="min-h-0">
