@@ -4,20 +4,20 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
-import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
-import type { ReactNode } from "react";
+import { Platform } from "nitro-ui-core";
+import { MaskedView, ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { selectSplitDetail } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { attentionThreadsAtom } from "../../state/attentionThreads.ts";
-import { warmThread } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { useTextRoles } from "../../ui/typography.ts";
-import { STATUS_BY_STATUS } from "../home/ThreadListRow.tsx";
+import { isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { openThreadDetail, threadStatusEntry } from "../home/ThreadListRow.tsx";
 
 const NO_THREADS_ATOM = Atom.make<ReadonlyArray<AttentionThread<EnvironmentThreadShell>>>([]);
 
@@ -26,14 +26,34 @@ function useChipHeight() {
   return Math.max(36, Math.ceil(useTextRoles()("footnote") * 1.3) + 12);
 }
 
-/** How much of the timeline's top the strip covers: 0 while it has no chips, or for a null ref. */
+/**
+ * How much of the timeline's top the strip covers: 0 while it has no chips, or for a null ref. A
+ * change waits out a scroll, since the list keeps its rows still only while nobody moves it.
+ */
 export function useAttentionChipStripHeight(threadRef: ScopedThreadRef | null): number {
   const chipHeight = useChipHeight();
   const shown = useAtomValue(
     threadRef === null ? NO_THREADS_ATOM : attentionThreadsAtom(threadRef),
     (threads) => threads.length > 0,
   );
-  return shown ? chipHeight + 8 : 0;
+  const height = shown ? chipHeight + 8 : 0;
+  const [settledHeight, setSettledHeight] = useState(height);
+  useLayoutEffect(() => {
+    if (height === settledHeight) return;
+    if (!isListScrolling()) {
+      // oxlint-disable-next-line react/set-state-in-effect -- Whether a native list scrolls is only known outside render.
+      setSettledHeight(height);
+      return;
+    }
+    let cancelled = false;
+    void waitForScrollIdle().then(() => {
+      if (!cancelled) setSettledHeight(height);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [height, settledHeight]);
+  return settledHeight;
 }
 
 /**
@@ -50,24 +70,10 @@ export function AttentionChipStrip(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const role = useTextRoles();
   const chipHeight = useChipHeight();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const threads = useAtomValue(attentionThreadsAtom(props.threadRef));
   if (threads.length === 0) return null;
-
-  const open = (thread: EnvironmentThreadShell) => {
-    const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
-    // As from the list, so Back returns there instead of walking the threads opened by chip.
-    selectSplitDetail<DetailRoutes, "Thread">(navigation, "sidebar", "Thread", {
-      environmentId: thread.environmentId,
-      threadId: thread.id,
-      title: thread.title,
-      subtitle: "",
-    });
-    // The thread screen's readers hold the subscription by then.
-    setTimeout(release, 1000);
-  };
 
   return (
     <BelowNavigationBar height={props.height}>
@@ -86,13 +92,14 @@ export function AttentionChipStrip(props: {
           }}
         >
           {threads.map(({ thread, status, needsUser }) => {
-            const entry = STATUS_BY_STATUS[status];
+            const entry = threadStatusEntry(status, thread);
             if (entry === undefined) return null;
             const color = needsUser ? theme.warningForeground : entry.color(theme);
             return (
               <Pressable
                 key={`${thread.environmentId}:${thread.id}`}
-                onPress={() => open(thread)}
+                // As from the list, so Back returns there instead of walking the threads opened by chip.
+                onPress={() => openThreadDetail(navigation, "sidebar", thread, "")}
                 layout={{ height: props.height, justifyContent: "center" }}
               >
                 <View
@@ -113,24 +120,7 @@ export function AttentionChipStrip(props: {
                   }}
                 >
                   <Icon name={entry.icon} size={13} color={color} />
-                  <Text
-                    fontSize={role("footnote")}
-                    color={theme.foreground}
-                    numberOfLines={1}
-                    iosRenderer="label"
-                    layout={{ flexShrink: 1 }}
-                  >
-                    {thread.title}
-                  </Text>
-                  <Text
-                    fontSize={role("caption")}
-                    fontWeight="bold"
-                    color={color}
-                    numberOfLines={1}
-                    layout={{ flexShrink: 0 }}
-                  >
-                    {m(entry.label)}
-                  </Text>
+                  <ChipText title={thread.title} status={m(entry.label)} statusColor={color} />
                 </View>
               </Pressable>
             );
@@ -140,6 +130,77 @@ export function AttentionChipStrip(props: {
     </BelowNavigationBar>
   );
 }
+
+/** The title and status, which a screen reader reads as one. */
+function ChipText(props: {
+  readonly title: string;
+  readonly status: string;
+  readonly statusColor: string;
+}) {
+  const theme = useTheme();
+  const role = useTextRoles();
+  const title = (
+    <Text
+      fontSize={role("footnote")}
+      color={theme.foreground}
+      numberOfLines={1}
+      iosRenderer="label"
+      layout={{ flexShrink: 1 }}
+    >
+      {props.title}
+    </Text>
+  );
+  const status = (
+    <Text
+      fontSize={role("caption")}
+      fontWeight="bold"
+      color={props.statusColor}
+      numberOfLines={1}
+      layout={{ flexShrink: 0 }}
+    >
+      {props.status}
+    </Text>
+  );
+  // TalkBack joins the texts inside a pressable, but would also read a mask's.
+  if (Platform.OS === "android") {
+    return (
+      <>
+        {title}
+        {status}
+      </>
+    );
+  }
+  // Nitro Text has no accessibilityLabel. The mask keeps the drawn texts outside VoiceOver's tree,
+  // and transparent copies size the colors behind it, which VoiceOver skips too.
+  return (
+    <MaskedView
+      maskElement={
+        <View layout={{ flex: 1, ...CHIP_TEXT_ROW }}>
+          {title}
+          {status}
+        </View>
+      }
+      layout={{ flexShrink: 1, ...CHIP_TEXT_ROW }}
+    >
+      <View layout={{ flexShrink: 1 }} style={{ background: theme.foreground }}>
+        <View style={{ opacity: 0 }}>{title}</View>
+      </View>
+      <View layout={{ flexShrink: 0 }} style={{ background: props.statusColor }}>
+        <View style={{ opacity: 0 }}>{status}</View>
+      </View>
+      <Text
+        color="#00000000"
+        numberOfLines={1}
+        iosRenderer="label"
+        layout={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+      >
+        {`${props.title}, ${props.status}`}
+      </Text>
+    </MaskedView>
+  );
+}
+
+const CHIP_TEXT_ROW = { flexDirection: "row", alignItems: "center", gap: 6 } as const;
 
 /** Follows the bar as it minimizes with each scrolled frame, without re-rendering the chips. */
 function BelowNavigationBar(props: { readonly height: number; readonly children: ReactNode }) {

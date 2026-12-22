@@ -100,6 +100,9 @@ export const WorkspacePaneStateContext = createContext<WorkspacePaneStateValue>(
   sidebarByOrientation: null,
 });
 
+/** Whether the sidebar takes its own room beside the content, neither hidden nor floating over it. */
+export const SidebarBesideContentContext = createContext(false);
+
 /** The window's layout and the workspace's actions. Toggling a pane doesn't re-render readers. */
 export function useAdaptiveWorkspaceLayout(): AdaptiveWorkspaceLayoutValue {
   return use(AdaptiveWorkspaceContext);
@@ -108,4 +111,9 @@ export function useAdaptiveWorkspaceLayout(): AdaptiveWorkspaceLayoutValue {
 /** Which panes show, and the keyboard's hold on them. Re-renders on every pane toggle. */
 export function useWorkspacePaneState(): WorkspacePaneStateValue {
   return use(WorkspacePaneStateContext);
+}
+
+/** `SidebarBesideContentContext` alone, so the keyboard and other panes don't re-render readers. */
+export function useSidebarBesideContent(): boolean {
+  return use(SidebarBesideContentContext);
 }

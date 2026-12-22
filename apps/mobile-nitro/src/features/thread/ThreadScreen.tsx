@@ -83,7 +83,6 @@ import {
   type SplitInspectorConfig,
   useCanUseInspectorSheet,
   useCanUseSplitInspector,
-  useIsSplitExpanded,
   useOptionalSplitView,
 } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
@@ -457,10 +456,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   );
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
   useAtomMount(threadStreamHaptics(threadRef));
-  // Where the thread list shows beside the thread, it already says who needs the user.
-  const splitExpanded = useIsSplitExpanded();
+  // A thread list beside the thread already says who needs the user. A hidden one, or one that
+  // comes over the thread, does not.
+  const listBeside =
+    split !== null && !split.isCollapsed && split.displayMode === "sidebarBesideDetail";
   const attentionStripHeight = useAttentionChipStripHeight(
-    inspectorPreview === undefined && !splitExpanded ? threadRef : null,
+    inspectorPreview === undefined && !listBeside ? threadRef : null,
   );
 
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));

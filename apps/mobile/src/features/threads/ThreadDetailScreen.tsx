@@ -249,11 +249,7 @@ import {
   ThreadComposer,
   type ThreadComposerProps,
 } from "./ThreadComposer";
-import {
-  ATTENTION_CHIP_STRIP_HEIGHT,
-  AttentionChipStrip,
-  useHasAttentionChips,
-} from "./AttentionChipStrip";
+import { AttentionChipStrip, useAttentionChipStripHeight } from "./AttentionChipStrip";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
@@ -644,15 +640,11 @@ function ThreadDetailBody(
   };
   const windowHeight = useWindowDimensions().height;
   const barOverlap = useBarOverlap();
-  const attentionChipsShown = useHasAttentionChips(
+  const topOverlayHeight = useAttentionChipStripHeight(
     props.attentionChips === true && props.showContent !== false
       ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
       : null,
   );
-  const [attentionChipStripHeight, setAttentionChipStripHeight] = useState(
-    ATTENTION_CHIP_STRIP_HEIGHT,
-  );
-  const topOverlayHeight = attentionChipsShown ? attentionChipStripHeight : 0;
   const navigationHeaderHeight = barOverlap + topOverlayHeight;
   const [screenMetrics, setScreenMetrics] = useState<NativeLayoutMetrics | null>(null);
   const columnMetrics = useNativeColumnLayoutMetrics();
@@ -1935,13 +1927,13 @@ function ThreadDetailBody(
         <View className="flex-1" />
       )}
 
-      {attentionChipsShown ? (
+      {topOverlayHeight > 0 ? (
         <AttentionChipStrip
           key={`attention:${selectedThreadKey}`}
           threadRef={{ environmentId: props.environmentId, threadId: props.selectedThread.id }}
           top={barOverlap}
+          height={topOverlayHeight}
           sideInsets={contentSideInsets}
-          onHeightChange={setAttentionChipStripHeight}
         />
       ) : null}
 

@@ -65,7 +65,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
-import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
+import { selectSplitDetail, type SplitRole, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
@@ -470,7 +470,7 @@ type StatusEntry = {
 
 const CONNECTION_STATUS = { icon: "wifi.slash", color: (theme: Theme) => theme.muted };
 
-export const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
+const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
   connecting: { ...CONNECTION_STATUS, label: msg({ context: "connection status" })`Connecting` },
   reconnecting: {
     ...CONNECTION_STATUS,
@@ -536,6 +536,34 @@ const DONE_STATUS: StatusEntry = {
   color: (theme) => theme.done,
 };
 
+/** What a row shows for `status`, except for a finished turn, which depends on the row. */
+export function threadStatusEntry(
+  status: ThreadListStatus,
+  thread: Pick<EnvironmentThreadShell, "goal">,
+): StatusEntry | undefined {
+  return status === "working" && thread.goal?.status === "active"
+    ? GOAL_STATUS
+    : STATUS_BY_STATUS[status];
+}
+
+/** Opens `thread` as the list does, loading it while the screen comes in. */
+export function openThreadDetail(
+  navigation: Parameters<typeof selectSplitDetail<DetailRoutes, "Thread">>[0],
+  splitRole: SplitRole | null,
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "title">,
+  subtitle: string,
+) {
+  const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
+  selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+    environmentId: thread.environmentId,
+    threadId: thread.id,
+    title: thread.title,
+    subtitle,
+  });
+  // The thread screen's readers hold the subscription by then.
+  setTimeout(release, 1000);
+}
+
 const preloadedTones = new WeakSet<ThreadRowTone>();
 
 /** Draws every symbol a row can show in `tone` once, before a row needs one inside its bind. */
@@ -591,10 +619,9 @@ function threadCardStatus(
     status,
     showsWoke,
     entry:
-      status === "working" && thread.goal?.status === "active"
-        ? GOAL_STATUS
-        : // A completion read from rows that are still checking in can be old news.
-          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
+      threadStatusEntry(status, thread) ??
+      // A completion read from rows that are still checking in can be old news.
+      (isUnread && !syncing ? DONE_STATUS : undefined),
     /** When the timer after the label started, or null for no timer. */
     timerStartedAt: !busy
       ? null
@@ -1571,15 +1598,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const projectTitle = project?.title ?? "";
   const openThread = () => {
     rememberActiveThreadSearch();
-    const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
-    selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
-      environmentId: thread.environmentId,
-      threadId: thread.id,
-      title: thread.title,
-      subtitle: projectTitle,
-    });
-    // The thread screen's readers hold the subscription by then.
-    setTimeout(release, 1000);
+    openThreadDetail(navigation, splitRole, thread, projectTitle);
   };
   const firstIssue = thread.issues?.[0];
   // One linked issue opens it; several open the thread, which lists them.

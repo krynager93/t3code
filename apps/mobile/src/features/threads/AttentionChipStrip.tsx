@@ -4,7 +4,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -12,19 +12,24 @@ import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { attentionThreadsAtom } from "../../state/attentionThreads";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { threadRowStatusLabel } from "./thread-list-items";
-
-/** The strip's height at the default text size; larger text grows it, which it reports. */
-export const ATTENTION_CHIP_STRIP_HEIGHT = 44;
 
 const NO_THREADS_ATOM = Atom.make<ReadonlyArray<AttentionThread<EnvironmentThreadShell>>>([]);
 
-/** Whether the strip beside `threadRef` has chips. A null ref has none. */
-export function useHasAttentionChips(threadRef: ScopedThreadRef | null): boolean {
-  return useAtomValue(
+/**
+ * How much of the feed's top the strip covers: 0 while it has no chips, or for a null ref. It
+ * follows the text size rather than a measurement, so the feed insets once.
+ */
+export function useAttentionChipStripHeight(threadRef: ScopedThreadRef | null): number {
+  const { fontScale } = useWindowDimensions();
+  const title = useScaledTextRole("footnote");
+  const shown = useAtomValue(
     threadRef === null ? NO_THREADS_ATOM : attentionThreadsAtom(threadRef),
     (threads) => threads.length > 0,
   );
+  // The pill adds 6 pt of padding and a 1 pt border on each side of the title.
+  return shown ? Math.max(44, Math.ceil(title.lineHeight * fontScale) + 14) : 0;
 }
 
 /**
@@ -34,8 +39,8 @@ export function useHasAttentionChips(threadRef: ScopedThreadRef | null): boolean
 export function AttentionChipStrip(props: {
   readonly threadRef: ScopedThreadRef;
   readonly top: number;
+  readonly height: number;
   readonly sideInsets: { readonly left: number; readonly right: number };
-  readonly onHeightChange: (height: number) => void;
 }) {
   const threads = useAtomValue(attentionThreadsAtom(props.threadRef));
   const m = useMessages();
@@ -44,8 +49,7 @@ export function AttentionChipStrip(props: {
   return (
     <View
       className="absolute inset-x-0 bg-screen android:bg-thread-canvas"
-      style={{ top: props.top }}
-      onLayout={(event) => props.onHeightChange(event.nativeEvent.layout.height)}
+      style={{ top: props.top, height: props.height }}
     >
       <ScrollView
         horizontal
@@ -58,7 +62,10 @@ export function AttentionChipStrip(props: {
         }}
       >
         {threads.map(({ thread, status, needsUser }) => {
-          const statusLabel = threadRowStatusLabel(status, { goalActive: false, unread: false });
+          const statusLabel = threadRowStatusLabel(status, {
+            goalActive: thread.goal?.status === "active",
+            unread: false,
+          });
           if (!statusLabel || statusLabel.label === null) return null;
           const label = m(statusLabel.label);
           return (
@@ -66,7 +73,8 @@ export function AttentionChipStrip(props: {
               key={scopedThreadKey(thread.environmentId, thread.id)}
               accessibilityRole="button"
               accessibilityLabel={`${thread.title}, ${label}`}
-              className="min-h-11 justify-center active:opacity-70"
+              className="justify-center active:opacity-70"
+              style={{ height: props.height }}
               onPress={() =>
                 selectDetail({
                   name: "Thread",

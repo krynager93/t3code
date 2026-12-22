@@ -190,6 +190,16 @@ describe("createAttentionThreadsAtom", () => {
     expect(updates).toEqual([["a"], ["a"], []]);
   });
 
+  it("updates when a goal starts or stops, which changes a working thread's label", () => {
+    const thread = shell("a", "2026-04-10T12:00:00.000Z", { ...listed, ...working });
+    const { registry, threadsAtom, updates } = setup([thread]);
+    const goal = { objective: "Ship it", status: "active" } as const;
+
+    registry.set(threadsAtom, [{ ...thread, goal }]);
+    registry.set(threadsAtom, [{ ...thread, goal: { ...goal, status: "paused" } }]);
+    expect(updates).toEqual([["a"], ["a"]]);
+  });
+
   it("leaves out snoozed threads until they wake", () => {
     vi.useFakeTimers({ now: Date.parse("2026-04-10T12:00:00.000Z") });
     const { shown } = setup([

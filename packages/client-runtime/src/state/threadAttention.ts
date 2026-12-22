@@ -86,7 +86,8 @@ function sameAttentionThreads(
         entry.status === other.status &&
         entry.thread.id === other.thread.id &&
         entry.thread.environmentId === other.thread.environmentId &&
-        entry.thread.title === other.thread.title
+        entry.thread.title === other.thread.title &&
+        (entry.thread.goal?.status === "active") === (other.thread.goal?.status === "active")
       );
     })
   );
