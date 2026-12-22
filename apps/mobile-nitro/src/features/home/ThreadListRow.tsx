@@ -470,7 +470,7 @@ type StatusEntry = {
 
 const CONNECTION_STATUS = { icon: "wifi.slash", color: (theme: Theme) => theme.muted };
 
-const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
+export const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
   connecting: { ...CONNECTION_STATUS, label: msg({ context: "connection status" })`Connecting` },
   reconnecting: {
     ...CONNECTION_STATUS,

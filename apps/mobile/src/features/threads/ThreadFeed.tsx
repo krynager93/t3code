@@ -512,6 +512,8 @@ export interface ThreadFeedProps {
   readonly contentMaxWidth?: number;
   readonly contentSideInsets?: { readonly left: number; readonly right: number };
   readonly layoutVariant?: LayoutVariant;
+  /** Height of an overlay pinned under the bar, which the feed's top must clear too. */
+  readonly topOverlayHeight?: number;
   readonly usesAutomaticContentInsets?: boolean;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onIsAtEndChange?: (isAtEnd: boolean) => void;
@@ -3746,9 +3748,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const bottomContentInset = props.contentBottomInset ?? 18;
   const usesNativeAutomaticInsets =
     props.usesAutomaticContentInsets === true && Platform.OS === "ios";
+  const topOverlayHeight = props.topOverlayHeight ?? 0;
   // Without the native contentInset, a list-header spacer clears the bar the column lays content under.
-  const topContentInset = usesNativeAutomaticInsets ? 0 : columnTopInset;
-  const anchorTopInset = usesNativeAutomaticInsets ? barInset : topContentInset;
+  const topContentInset = usesNativeAutomaticInsets ? 0 : columnTopInset + topOverlayHeight;
+  const anchorTopInset = usesNativeAutomaticInsets ? barInset + topOverlayHeight : topContentInset;
 
   const theme = useUniwindTheme();
   const iconSubtleColor = theme["--color-icon-subtle"];
@@ -5551,7 +5554,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             pointerEvents="none"
             className="absolute z-[100]"
             style={{
-              top: barInset + 8,
+              top: barInset + topOverlayHeight + 8,
               left: contentLeftInset + 12,
               right: contentRightInset + 12,
             }}

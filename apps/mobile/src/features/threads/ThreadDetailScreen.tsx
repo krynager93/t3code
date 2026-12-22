@@ -249,6 +249,11 @@ import {
   ThreadComposer,
   type ThreadComposerProps,
 } from "./ThreadComposer";
+import {
+  ATTENTION_CHIP_STRIP_HEIGHT,
+  AttentionChipStrip,
+  useHasAttentionChips,
+} from "./AttentionChipStrip";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
@@ -344,6 +349,8 @@ export interface ThreadDetailScreenProps {
   readonly dispatchingMessageId: MessageId | null;
   readonly serverConfig: T3ServerConfig | null;
   readonly layoutVariant?: LayoutVariant;
+  /** Shows other threads that need the user under the header, where no thread list sits beside it. */
+  readonly attentionChips?: boolean;
   readonly usesAutomaticContentInsets?: boolean;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
@@ -636,11 +643,22 @@ function ThreadDetailBody(
     }
   };
   const windowHeight = useWindowDimensions().height;
-  const navigationHeaderHeight = useBarOverlap();
+  const barOverlap = useBarOverlap();
+  const attentionChipsShown = useHasAttentionChips(
+    props.attentionChips === true && props.showContent !== false
+      ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
+      : null,
+  );
+  const [attentionChipStripHeight, setAttentionChipStripHeight] = useState(
+    ATTENTION_CHIP_STRIP_HEIGHT,
+  );
+  const topOverlayHeight = attentionChipsShown ? attentionChipStripHeight : 0;
+  const navigationHeaderHeight = barOverlap + topOverlayHeight;
   const [screenMetrics, setScreenMetrics] = useState<NativeLayoutMetrics | null>(null);
   const columnMetrics = useNativeColumnLayoutMetrics();
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
+  const contentSideInsets = deriveContentSideInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const childThreadInputs = useChildThreadInputs({
     environmentId: props.environmentId,
@@ -1841,7 +1859,8 @@ function ThreadDetailBody(
         (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP),
     contentMaxWidth,
     historyControls: props.historyControls,
-    contentSideInsets: deriveContentSideInsets(nativeMetrics),
+    contentSideInsets,
+    topOverlayHeight,
     layoutVariant,
     usesAutomaticContentInsets: props.usesAutomaticContentInsets,
     onHeaderMaterialVisibilityChange: props.onHeaderMaterialVisibilityChange,
@@ -1915,6 +1934,16 @@ function ThreadDetailBody(
       ) : (
         <View className="flex-1" />
       )}
+
+      {attentionChipsShown ? (
+        <AttentionChipStrip
+          key={`attention:${selectedThreadKey}`}
+          threadRef={{ environmentId: props.environmentId, threadId: props.selectedThread.id }}
+          top={barOverlap}
+          sideInsets={contentSideInsets}
+          onHeightChange={setAttentionChipStripHeight}
+        />
+      ) : null}
 
       {showContent ? (
         <ThreadBrowserFloat
