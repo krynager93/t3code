@@ -20,7 +20,7 @@ export function useSplitViewCommands(routeRef: ScopedThreadRef | null) {
   const gt = useGT();
   const active = !use(BackgroundThreadContext) && routeRef !== null;
   const run = useEffectEvent((command: SplitViewCommand) => {
-    if (routeRef !== null) runSplitViewCommand(command, { routeRef, router, gt });
+    if (routeRef !== null) runSplitViewCommand(command, { routeRef, router }, gt);
   });
   const readContext = useEffectEvent(() => ({
     ...threadShortcutContext(routeRef),

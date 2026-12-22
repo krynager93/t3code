@@ -1950,7 +1950,7 @@ function OpenCommandPaletteDialog(props: {
         icon,
         shortcutCommand: command,
         shortcutContext: { splitViewOpen: panes.length > 1 },
-        run: async () => runSplitViewCommand(command, { routeRef: threadRef, router, gt }),
+        run: async () => runSplitViewCommand(command, { routeRef: threadRef, router }, gt),
       });
     pushSplitViewItem(
       "splitView.splitRight",

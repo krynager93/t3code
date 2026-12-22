@@ -126,7 +126,7 @@ function SplitPanes({
                   focusThread(threadRef);
                 }}
                 onSplit={(direction) =>
-                  splitPaneOrExplain({ routeRef, direction, gt, paneId: pane.id })
+                  splitPaneOrExplain({ routeRef, direction, paneId: pane.id }, gt)
                 }
                 onClose={() => closePane(pane.id)}
               />

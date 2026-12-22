@@ -51,18 +51,21 @@ export function runSplitViewCommand(
   window: {
     readonly routeRef: ScopedThreadRef;
     readonly router: AnyRouter;
-    readonly gt: ReturnType<typeof useGT>;
   },
+  gt: ReturnType<typeof useGT>,
 ) {
   const layout = readSplitLayout(window.routeRef);
   switch (command) {
     case "splitView.splitRight":
     case "splitView.splitDown":
-      splitPaneOrExplain({
-        ...window,
-        direction: command === "splitView.splitRight" ? "row" : "column",
-        paneId: currentPaneId(layout),
-      });
+      splitPaneOrExplain(
+        {
+          ...window,
+          direction: command === "splitView.splitRight" ? "row" : "column",
+          paneId: currentPaneId(layout),
+        },
+        gt,
+      );
       return;
     case "splitView.closePane":
       if (splitPanes(layout).length > 1) {
@@ -144,17 +147,19 @@ export function canOpenInSplit(threadRef: ScopedThreadRef): boolean {
  * Gives the thread a pane to the right of the focused one, unless a pane has it already. Returns
  * whether a pane now has it, for the caller to go to the thread.
  */
-export function openInSplit(input: {
-  readonly routeRef: ScopedThreadRef;
-  readonly threadRef: ScopedThreadRef;
-  readonly gt: ReturnType<typeof useGT>;
-}): boolean {
+export function openInSplit(
+  input: {
+    readonly routeRef: ScopedThreadRef;
+    readonly threadRef: ScopedThreadRef;
+  },
+  gt: ReturnType<typeof useGT>,
+): boolean {
   const { routeRef, threadRef } = input;
   if (!canOpenInSplit(threadRef)) return false;
   return (
     splitPanes(readSplitLayout(routeRef)).some(
       (pane) => pane.threadRef !== null && threadKey(pane.threadRef) === threadKey(threadRef),
-    ) || splitPaneOrExplain({ ...input, direction: "row" }) !== null
+    ) || splitPaneOrExplain({ ...input, direction: "row" }, gt) !== null
   );
 }
 
@@ -163,14 +168,16 @@ export function openInSplit(input: {
  * toast why it can't. The new pane shows `threadRef`, or a focused picker without one. Returns the
  * new pane's id, or null when nothing changed.
  */
-export function splitPaneOrExplain(input: {
-  readonly routeRef: ScopedThreadRef;
-  readonly direction: SplitDirection;
-  readonly gt: ReturnType<typeof useGT>;
-  readonly paneId?: string;
-  readonly threadRef?: ScopedThreadRef;
-}): string | null {
-  const { routeRef, direction, gt, threadRef = null } = input;
+export function splitPaneOrExplain(
+  input: {
+    readonly routeRef: ScopedThreadRef;
+    readonly direction: SplitDirection;
+    readonly paneId?: string;
+    readonly threadRef?: ScopedThreadRef;
+  },
+  gt: ReturnType<typeof useGT>,
+): string | null {
+  const { routeRef, direction, threadRef = null } = input;
   const layout = readSplitLayout(routeRef);
   const newId = randomUUID();
   const next = splitPane(layout, input.paneId ?? layout.focusedPaneId, direction, threadRef, newId);

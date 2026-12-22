@@ -3468,7 +3468,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "open-in-split": {
             const currentRef = readRouteRef();
-            if (currentRef !== null && openInSplit({ routeRef: currentRef, threadRef, gt })) {
+            if (currentRef !== null && openInSplit({ routeRef: currentRef, threadRef }, gt)) {
               await navigateToThread(threadRef);
             }
             return;
