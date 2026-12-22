@@ -230,6 +230,11 @@ describe("SplitLayoutSchema", () => {
   it.each([
     ["a pane without an id", { root: { kind: "pane" } }],
     ["sizes that do not match children", layout(branch("row", [1], pane("a"), pane("b")), "a")],
+    ["a branch with one child", layout(branch("row", [1], pane("a")), "a")],
+    ["a negative size", layout(branch("row", [-0.5, 1.5], pane("a"), pane("b")), "a")],
+    ["a zero size", layout(branch("row", [0, 1], pane("a"), pane("b")), "a")],
+    ["a NaN size", layout(branch("row", [Number.NaN, 1], pane("a"), pane("b")), "a")],
+    ["an infinite size", layout(branch("row", [Infinity, 1], pane("a"), pane("b")), "a")],
     ["a focus naming no pane", layout(pane("a"), "b")],
     ["repeated pane ids", layout(branch("row", [0.5, 0.5], pane("a"), pane("a")), "a")],
     [

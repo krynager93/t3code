@@ -31,8 +31,10 @@ const SplitPaneSchema = Schema.Struct({
 const SplitBranchSchema = Schema.Struct({
   kind: Schema.Literal("split"),
   direction: Schema.Literals(["row", "column"]),
-  sizes: Schema.Array(Schema.Number),
-  children: Schema.Array(Schema.suspend((): Schema.Codec<SplitNode, unknown> => SplitNodeSchema)),
+  sizes: Schema.Array(Schema.Finite.check(Schema.isGreaterThan(0))),
+  children: Schema.Array(
+    Schema.suspend((): Schema.Codec<SplitNode, unknown> => SplitNodeSchema),
+  ).check(Schema.isMinLength(2)),
 }).check(Schema.makeFilter((branch) => branch.sizes.length === branch.children.length));
 
 const SplitNodeSchema = Schema.Union([SplitPaneSchema, SplitBranchSchema]);
