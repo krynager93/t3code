@@ -918,6 +918,7 @@ export function threadShortcutContext(routeThreadRef: ScopedThreadRef | null) {
       "preview",
     rightPanelOpen: isRightPanelOpen(routeThreadRef),
     modelPickerOpen: isModelPickerOpen(),
+    splitViewOpen: false,
     isWeb: !isElectron,
     isDesktop: isElectron,
   };

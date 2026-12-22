@@ -67,6 +67,24 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // Some browsers keep plain F6 for their own toolbars; mod+F6 reaches the page in all of them.
   { key: "mod+f6", command: "workspace.focusNext" },
   { key: "mod+shift+f6", command: "workspace.focusPrevious" },
+  { key: "mod+\\", command: "splitView.splitRight", when: "!terminalFocus" },
+  { key: "mod+shift+\\", command: "splitView.splitDown", when: "!terminalFocus" },
+  {
+    key: "mod+shift+w",
+    command: "splitView.closePane",
+    when: "splitViewOpen && !terminalFocus && isDesktop",
+  },
+  // Browsers close the window on mod+shift+w.
+  {
+    key: "mod+alt+\\",
+    command: "splitView.closePane",
+    when: "splitViewOpen && !terminalFocus && isWeb",
+  },
+  ...([1, 2, 3, 4, 5, 6] as const).map((pane) => ({
+    key: `mod+alt+${pane}`,
+    command: `splitView.focus.${pane}` as const,
+    when: "splitViewOpen",
+  })),
   { key: "mod+[", command: "navigation.back", when: "!terminalFocus" },
   { key: "mod+]", command: "navigation.forward", when: "!terminalFocus" },
   { key: "mod+j", command: "terminal.toggle" },

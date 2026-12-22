@@ -1,6 +1,6 @@
 import { mSource } from "gt-react";
 import { assert, describe, expect, it } from "vite-plus/test";
-import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { SPLIT_VIEW_KEYBINDING_COMMANDS, type ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import {
   compileResolvedKeybindingsConfig,
   parseKeybindingShortcut,
@@ -11,6 +11,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import {
   buildKeybindingRows,
   buildWhenVariableOptions,
+  commandLabel,
   filterKeybindingRows,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
@@ -21,6 +22,15 @@ import {
 } from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
+  it("labels every split view command", () => {
+    expect(SPLIT_VIEW_KEYBINDING_COMMANDS.map((command) => commandLabel(command))).toEqual([
+      "Split View: Split Right",
+      "Split View: Split Down",
+      "Split View: Close Pane",
+      ...[1, 2, 3, 4, 5, 6].map((n) => `Split View: Focus Pane ${n}`),
+    ]);
+  });
+
   it("finds a shortcut by the label its row shows", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([
