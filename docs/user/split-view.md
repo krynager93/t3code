@@ -15,8 +15,8 @@ Once split, each pane also has its own split and close buttons.
 
 - One pane is focused. Choosing a thread in the sidebar that isn't on screen replaces the focused pane's thread. A thread never appears twice: choosing one that is already shown focuses its pane.
 - The right panel and terminal drawer belong to the focused pane.
-- An amber edge and a status label mark an agent that is waiting on you. You can answer it in that pane without switching to it.
-- Drag a divider to resize. Double-click it to even out the panes it separates.
+- An amber edge and a status label mark an agent that is waiting on you. Buttons such as approve and decline work right there; clicking or typing in that pane's composer focuses the pane.
+- Drag a divider to resize. Double-click it to even out every pane in that row or column.
 - Closing a pane does not stop its agent. The default close shortcut differs between the desktop app and a browser.
 - While a terminal is focused, the default split and close shortcuts don't apply.
 

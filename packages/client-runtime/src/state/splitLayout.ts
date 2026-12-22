@@ -4,8 +4,8 @@ import * as Schema from "effect/Schema";
 import { threadKey } from "./entities.ts";
 
 export const MAX_SPLIT_PANES = 6;
-export const MIN_PANE_WIDTH = 320;
-export const MIN_PANE_HEIGHT = 180;
+const MIN_PANE_WIDTH = 320;
+const MIN_PANE_HEIGHT = 180;
 
 export type SplitDirection = "row" | "column";
 export type SplitPane = {
