@@ -2,7 +2,8 @@ import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   equalizeSplit,
   minimumSizeFraction,
-  resizeAdjacent,
+  minimumSplitSize,
+  resizeSplit,
   type SplitBranch,
   type SplitLayout,
   type SplitNode,
@@ -102,21 +103,31 @@ function SplitBranchView({
         node.direction === "row" ? "flex-row" : "flex-col",
       )}
     >
-      {node.children.map((child, index) => (
-        <Fragment key={nodeKey(child)}>
-          {index > 0 ? (
-            <SplitDivider node={node} path={path} index={index - 1} updateLayout={updateLayout} />
-          ) : null}
-          <div className="flex min-h-0 min-w-0" style={{ flex: `${node.sizes[index]!} 1 0` }}>
-            <SplitNodeView
-              node={child}
-              path={[...path, index]}
-              updateLayout={updateLayout}
-              renderPane={renderPane}
-            />
-          </div>
-        </Fragment>
-      ))}
+      {node.children.map((child, index) => {
+        const minimum = minimumSplitSize(child);
+        return (
+          <Fragment key={nodeKey(child)}>
+            {index > 0 ? (
+              <SplitDivider node={node} path={path} index={index - 1} updateLayout={updateLayout} />
+            ) : null}
+            <div
+              className="flex"
+              style={{
+                flex: `${node.sizes[index]!} 1 0`,
+                minWidth: minimum.width,
+                minHeight: minimum.height,
+              }}
+            >
+              <SplitNodeView
+                node={child}
+                path={[...path, index]}
+                updateLayout={updateLayout}
+                renderPane={renderPane}
+              />
+            </div>
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
@@ -136,44 +147,43 @@ function SplitDivider({
   const gt = useGT();
   const row = node.direction === "row";
   const drag = useResizeDrag<HTMLButtonElement>((event) => {
-    const before = event.currentTarget.previousElementSibling;
-    const after = event.currentTarget.nextElementSibling;
     const container = event.currentTarget.parentElement;
-    if (!(before instanceof HTMLElement) || !(after instanceof HTMLElement) || !container) {
-      return null;
-    }
-    const lengthOf = (element: HTMLElement) => {
+    if (!container) return null;
+    const lengthOf = (element: Element) => {
       const box = element.getBoundingClientRect();
       return row ? box.width : box.height;
     };
+    // Cells and dividers alternate.
+    const cells = [...container.children].filter(
+      (element, at): element is HTMLElement => at % 2 === 0 && element instanceof HTMLElement,
+    );
+    // A cell held at its minimum is larger than its fraction, so the drag works in measured pixels.
+    const measured = cells.map(lengthOf);
     const containerPx = lengthOf(container);
-    const beforePx = lengthOf(before);
-    const pairPx = beforePx + lengthOf(after);
+    const beforePx = measured[index]!;
+    const pairPx = beforePx + measured[index + 1]!;
     const min = minimumSizeFraction(node, index, containerPx) * containerPx;
     const max = pairPx - minimumSizeFraction(node, index + 1, containerPx) * containerPx;
     // The pair has no room to trade.
     if (max < min) return null;
-    const first = node.sizes[index]!;
-    const total = first + node.sizes[index + 1]!;
-    const showFirst = (size: number) => {
-      before.style.flexGrow = `${size}`;
-      after.style.flexGrow = `${total - size}`;
-    };
+    const show = (sizes: ReadonlyArray<number>) =>
+      cells.forEach((cell, at) => {
+        cell.style.flexGrow = `${sizes[at]!}`;
+      });
+    const sizesAt = (width: number) =>
+      measured.map((size, at) => (at === index ? width : at === index + 1 ? pairPx - width : size));
     return {
       width: beforePx,
       edge: row ? "right" : "bottom",
       bounds: { min, max },
       resize: (width) => {
-        showFirst(total * (width / pairPx));
+        show(sizesAt(width));
         return width;
       },
+      // Runs before `finish`. React writes only the styles whose value changes, so they go back first.
+      cleanup: () => show(node.sizes),
       finish: (width, moved) => {
-        if (moved) {
-          updateLayout((layout) => resizeAdjacent(layout, path, index, [width, pairPx - width]));
-        } else showFirst(first);
-      },
-      cleanup: (committed) => {
-        if (!committed) showFirst(first);
+        if (moved) updateLayout((layout) => resizeSplit(layout, path, sizesAt(width)));
       },
     };
   });

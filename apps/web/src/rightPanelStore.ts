@@ -189,6 +189,8 @@ interface RightPanelStoreState {
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
   userActionRevisionByThreadKey: Record<string, number>;
   closeRevisionByThreadKey: Record<string, number>;
+  /** Counts the user's actions that left a thread's panel open, even one that changed nothing. */
+  openRevisionByThreadKey: Record<string, number>;
   /** Panel terminals the server last listed, per thread and terminal manager snapshot. */
   terminalObservationsByThreadKey: Record<string, PanelTerminalObservation>;
   getUserActionRevision: (ref: ScopedThreadRef) => number;
@@ -260,6 +262,7 @@ interface RightPanelStoreState {
       revealUrl?: string;
       detailTab?: PullRequestDetailTab;
     },
+    automatic?: boolean,
   ) => void;
   openIssue: (ref: ScopedThreadRef, target: IssueSurfaceTarget) => void;
   /**
@@ -621,6 +624,16 @@ export function hostRightPanel(guest: ScopedThreadRef, host: ScopedThreadRef): (
   };
 }
 
+/** Runs `listener` after each user action that leaves `ref`'s own panel open. */
+export function onRightPanelOpenedByUser(ref: ScopedThreadRef, listener: () => void): () => void {
+  const key = scopedThreadKey(ref);
+  return useRightPanelStore.subscribe((next, previous) => {
+    if ((next.openRevisionByThreadKey[key] ?? 0) > (previous.openRevisionByThreadKey[key] ?? 0)) {
+      listener();
+    }
+  });
+}
+
 /** The thread whose panel shows `ref`'s panel actions, so it also owns their browser tabs. */
 export function rightPanelHostRef(ref: ScopedThreadRef): ScopedThreadRef {
   return panelHosts.get(scopedThreadKey(ref)) ?? ref;
@@ -685,7 +698,14 @@ const userActionOnThread = (
             [threadKey]: (state.closeRevisionByThreadKey[threadKey] ?? 0) + 1,
           },
         }
-      : {}),
+      : nextThread.isOpen
+        ? {
+            openRevisionByThreadKey: {
+              ...state.openRevisionByThreadKey,
+              [threadKey]: (state.openRevisionByThreadKey[threadKey] ?? 0) + 1,
+            },
+          }
+        : {}),
   };
 };
 
@@ -1036,6 +1056,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       threadPanelVisibilityByThreadKey: {},
       userActionRevisionByThreadKey: {},
       closeRevisionByThreadKey: {},
+      openRevisionByThreadKey: {},
       terminalObservationsByThreadKey: {},
       getUserActionRevision: (ref) =>
         get().userActionRevisionByThreadKey[scopedThreadKey(ref)] ?? 0,
@@ -1226,9 +1247,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface({ ...current, surfaces: withoutPlaceholder }, surface);
           }),
         ),
-      openPullRequest: (ref, target) =>
+      openPullRequest: (ref, target, automatic = false) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+          (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
             const surface = pullRequestSurface(target);
             const next = upsertSurface(current, surface);
             const { url, revealUrl } = target;
@@ -1743,6 +1764,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             !(threadKey in state.threadPanelVisibilityByThreadKey) &&
             !(threadKey in state.userActionRevisionByThreadKey) &&
             !(threadKey in state.closeRevisionByThreadKey) &&
+            !(threadKey in state.openRevisionByThreadKey) &&
             !(threadKey in state.terminalObservationsByThreadKey)
           ) {
             return state;
@@ -1754,6 +1776,8 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             state.userActionRevisionByThreadKey;
           const { [threadKey]: _closeRevision, ...closeRevisionByThreadKey } =
             state.closeRevisionByThreadKey;
+          const { [threadKey]: _openRevision, ...openRevisionByThreadKey } =
+            state.openRevisionByThreadKey;
           const { [threadKey]: _observation, ...terminalObservationsByThreadKey } =
             state.terminalObservationsByThreadKey;
           return {
@@ -1761,6 +1785,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             threadPanelVisibilityByThreadKey,
             userActionRevisionByThreadKey,
             closeRevisionByThreadKey,
+            openRevisionByThreadKey,
             terminalObservationsByThreadKey,
           };
         }),

@@ -8,13 +8,19 @@ import {
 import type { SplitPane } from "@t3tools/client-runtime/state/split-layout";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useDiffPanelStore } from "../../diffPanelStore";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { focusTerminalOnNavigation } from "../../lib/terminalFocus";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { onRightPanelOpenedByUser, useRightPanelStore } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentShellHasSnapshot, useEnvironmentShellStatus } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
@@ -122,16 +128,25 @@ function EmbeddedThread({
   readonly onFocusThread: FocusThread;
 }) {
   const runShellCommand = useRunShellCommand(threadRef);
+  const focusPane = useEffectEvent(() => onFocusThread(threadRef));
+  const { environmentId, threadId } = threadRef;
+  // Every link, chip and menu here opens the right panel through its store, and only the full chat draws it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the right panel store, whose callers do not know about panes
+  useEffect(
+    () => onRightPanelOpenedByUser({ environmentId, threadId }, () => focusPane()),
+    [environmentId, threadId],
+  );
   // The diff panel and the terminal drawer belong to the full chat, which focusing mounts.
   const panel: SideChatParentPanel = {
     hostRef: threadRef,
     openToolDiff: (target) => {
-      onFocusThread(threadRef);
       useDiffPanelStore.getState().selectToolCall(threadRef, target);
       useRightPanelStore.getState().open(threadRef, "diff");
     },
     runShellCommand: (command) => {
       onFocusThread(threadRef);
+      // A maximized panel covers the terminal drawer the command runs in.
+      useRightPanelStore.getState().setMaximized(threadRef, false);
       void runShellCommand(command);
     },
   };

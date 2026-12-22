@@ -11,7 +11,7 @@ import {
   minimumSizeFraction,
   minimumSplitSize,
   reconcileSplitLayout,
-  resizeAdjacent,
+  resizeSplit,
   singlePaneLayout,
   splitPane,
   splitPanes,
@@ -139,12 +139,10 @@ describe("resizing", () => {
     "a",
   );
 
-  it("changes only the two adjacent sizes and preserves their sum", () => {
-    const next = resizeAdjacent(nested, [0], 1, [0.6, 0.2]);
+  it("turns one branch's measured sizes into fractions and leaves the others alone", () => {
+    const next = resizeSplit(nested, [0], [200, 500, 300]);
     const sizes = ((next.root as SplitBranch).children[0] as SplitBranch).sizes;
-    expect(sizes[0]).toBe(0.2);
-    expect(sizes[1]).toBeCloseTo(0.6);
-    expect(sizes[2]).toBeCloseTo(0.2);
+    expect(sizes).toEqual([0.2, 0.5, 0.3]);
     expect((next.root as SplitBranch).sizes).toEqual([0.5, 0.5]);
   });
 

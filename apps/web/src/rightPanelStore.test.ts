@@ -28,6 +28,7 @@ beforeEach(() => {
     terminalObservationsByThreadKey: {},
     userActionRevisionByThreadKey: {},
     closeRevisionByThreadKey: {},
+    openRevisionByThreadKey: {},
   });
 });
 

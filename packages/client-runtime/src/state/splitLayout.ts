@@ -162,17 +162,16 @@ export function closePane(layout: SplitLayout, paneId: string): SplitLayout {
   return { root, focusedPaneId };
 }
 
-export function resizeAdjacent(
+/** Gives the branch at `path` the measured `sizes` of its children, in any one unit. */
+export function resizeSplit(
   layout: SplitLayout,
   path: ReadonlyArray<number>,
-  index: number,
-  sizes: readonly [number, number],
+  sizes: ReadonlyArray<number>,
 ): SplitLayout {
   const root = mapAt(layout.root, path, (node) => {
-    if (node.kind === "pane" || index < 0 || index + 1 >= node.sizes.length) return node;
-    const total = node.sizes[index]! + node.sizes[index + 1]!;
-    const first = total * (sizes[0] / (sizes[0] + sizes[1]));
-    return { ...node, sizes: spliced(node.sizes, index, 2, first, total - first) };
+    if (node.kind === "pane" || sizes.length !== node.sizes.length) return node;
+    const total = sizes.reduce((sum, size) => sum + size, 0);
+    return { ...node, sizes: sizes.map((size) => size / total) };
   });
   return { ...layout, root };
 }

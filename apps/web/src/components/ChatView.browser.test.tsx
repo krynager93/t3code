@@ -1500,8 +1500,16 @@ async function openSplitView(
   stored: SplitLayout | string,
   options?: Parameters<typeof installFakeEnvironment>[1],
 ) {
-  await page.viewport(1400, 1000);
   await using stack = new AsyncDisposableStack();
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  stack.defer(async () => {
+    useSplitViewStore.setState({ layout: null });
+    useRightPanelStore.setState(useRightPanelStore.getInitialState());
+    sessionStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
+    localStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
+    await page.viewport(viewport.width, viewport.height);
+  });
+  await page.viewport(1400, 1000);
   // Pane geometry needs the app's styles, which the tests above run without.
   const styles = stack.adopt(document.createElement("style"), (element) => element.remove());
   styles.textContent = appStyles;
@@ -1575,6 +1583,23 @@ function withPendingApproval(thread: FakeThread): FakeThread {
       },
     ],
   };
+}
+
+const withAnswer = (thread: FakeThread, text: string): FakeThread => ({
+  ...thread,
+  items: thread.items.map((item) => (item.type === "assistant_message" ? { ...item, text } : item)),
+});
+
+/** Drags `divider` along its branch, as a pointer would. */
+function dragDivider(divider: Element, direction: "row" | "column", distance: number) {
+  const container = divider.parentElement!;
+  const from = divider.getBoundingClientRect();
+  const within = container.getBoundingClientRect();
+  const x = from.x + from.width / 2 - within.x;
+  const y = from.y + from.height / 2 - within.y;
+  return userEvent.dragAndDrop(divider, container, {
+    targetPosition: direction === "row" ? { x: x + distance, y } : { x, y: y + distance },
+  });
 }
 
 it("split view: shows each stored pane's thread, and follows the route between panes and into them", async () => {
@@ -1740,15 +1765,7 @@ it.each([
     container.style.flex = "none";
     container.style[direction === "row" ? "width" : "height"] = "1000px";
 
-    const dragBy = (distance: number) => {
-      const from = divider.element().getBoundingClientRect();
-      const within = container.getBoundingClientRect();
-      const x = from.x + from.width / 2 - within.x;
-      const y = from.y + from.height / 2 - within.y;
-      return userEvent.dragAndDrop(divider, page.elementLocator(container), {
-        targetPosition: direction === "row" ? { x: x + distance, y } : { x, y: y + distance },
-      });
-    };
+    const dragBy = (distance: number) => dragDivider(divider.element(), direction, distance);
     await dragBy(100);
     await vi.waitFor(() => expect(storedSizes()[0]).toBeCloseTo(0.6, 3));
     expect(storedSizes()[1]).toBeCloseTo(0.4, 3);
@@ -1759,3 +1776,161 @@ it.each([
     await vi.waitFor(() => expect(storedSizes()).toEqual([0.5, 0.5]));
   },
 );
+
+it("split view: a file link in an unfocused pane focuses it with the file open", async () => {
+  const left = threadWithHistory("link-left", 1);
+  const right = withAnswer(
+    threadWithHistory("link-right", 1),
+    "See [the sidebar](/workspace/render/src/Sidebar.tsx).",
+  );
+  useRightPanelStore.getState().open(refOf(right.id), "diff");
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  const link = pane("right").getByText("the sidebar");
+  await expect.element(link).toBeVisible();
+  // Neither a panel that was already open nor one the app updates by itself is the user's action.
+  useRightPanelStore
+    .getState()
+    .openPullRequest(
+      refOf(right.id),
+      { projectId: PROJECT_ID, repository: "acme/app", number: 1 },
+      true,
+    );
+  await act(async () => {});
+  expect(app.pathname()).toBe(pathOf(left));
+
+  await link.click();
+
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  await expect
+    .element(pane("right").getByRole("button", { name: "Sidebar.tsx", exact: true }))
+    .toBeVisible();
+});
+
+it("split view: running a code block in an unfocused pane focuses it and runs in its thread", async () => {
+  const left = threadWithHistory("run-left", 1);
+  const right = withAnswer(threadWithHistory("run-right", 1), "Run:\n\n```sh\necho hi\n```\n");
+  const opened = vi.fn();
+  const written = vi.fn();
+  using _open = answerRpc(
+    WS_METHODS.terminalOpen,
+    (input: { readonly threadId: string; readonly terminalId: string; readonly cwd: string }) => {
+      opened(input);
+      return Effect.succeed({
+        threadId: input.threadId,
+        terminalId: input.terminalId,
+        cwd: input.cwd,
+        worktreePath: null,
+        status: "running",
+        pid: 1,
+        history: "",
+        exitCode: null,
+        exitSignal: null,
+        label: "sh",
+        updatedAt: "2026-03-17T19:12:28.000Z",
+      });
+    },
+  );
+  using _write = answerRpc(WS_METHODS.terminalWrite, (input: unknown) => {
+    written(input);
+    return Effect.void;
+  });
+  // A maximized panel would cover the drawer the command runs in.
+  useRightPanelStore.getState().open(refOf(right.id), "diff");
+  useRightPanelStore.getState().setMaximized(refOf(right.id), true);
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  await pane("right").getByRole("button", { name: "Run in terminal" }).click();
+
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  await vi.waitFor(() =>
+    expect(written).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: right.id, data: "echo hi\r" }),
+    ),
+  );
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ threadId: right.id }));
+  expect(
+    useRightPanelStore.getState().byThreadKey[scopedThreadKey(refOf(right.id))]?.maximized ?? false,
+  ).toBe(false);
+});
+
+it("split view: keeps every nested pane at its minimum while an outer divider moves", async () => {
+  const [a, b, c, d] = ["nest-a", "nest-b", "nest-c", "nest-d"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread, FakeThread, FakeThread];
+  const layout: SplitLayout = {
+    root: {
+      kind: "split",
+      direction: "row",
+      sizes: [0.3, 0.7],
+      children: [
+        paneOf("a", a.id),
+        {
+          kind: "split",
+          direction: "column",
+          sizes: [0.4, 0.6],
+          children: [
+            {
+              kind: "split",
+              direction: "row",
+              sizes: [0.7, 0.3],
+              children: [paneOf("b", b.id), paneOf("c", c.id)],
+            },
+            paneOf("d", d.id),
+          ],
+        },
+      ],
+    },
+    focusedPaneId: "a",
+  };
+  await using _app = await openSplitView([a, b, c, d], layout);
+  await expect.element(page.getByText("Answer 0 for nest-c.")).toBeVisible();
+  const widthOf = (id: string) => paneElement(id).getBoundingClientRect().width;
+  const outer = paneElement("a").parentElement!.nextElementSibling!;
+  const container = outer.parentElement!;
+  container.style.minWidth = "1400px";
+  expect(widthOf("a")).toBeCloseTo(420, 0);
+
+  await dragDivider(outer, "row", 340);
+
+  await vi.waitFor(() => expect(widthOf("d")).toBeCloseTo(640, 0));
+  for (const id of ["a", "b", "c", "d"]) expect(widthOf(id)).toBeGreaterThanOrEqual(319.9);
+
+  // Back out again: the inner split is held at its minimum only while it has to be.
+  await dragDivider(outer, "row", -340);
+  await vi.waitFor(() => expect(widthOf("a")).toBeCloseTo(420, 0));
+  expect(widthOf("b")).toBeCloseTo(660, 0);
+});
+
+it("split view: a divider follows the pointer beside a pane held at its minimum", async () => {
+  const threads = ["held-a", "held-b", "held-c"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+    FakeThread,
+  ];
+  const sizes = [0.6, 0.1, 0.3];
+  await using _app = await openSplitView(threads, {
+    root: {
+      kind: "split",
+      direction: "row",
+      sizes,
+      children: threads.map((thread, index) => paneOf(`p${index}`, thread.id)),
+    },
+    focusedPaneId: "p0",
+  });
+  await expect.element(page.getByText("Answer 0 for held-c.")).toBeVisible();
+  const cells = ["p0", "p1", "p2"].map((id) => paneElement(id).parentElement!);
+  const widths = () => cells.map((cell) => Math.round(cell.getBoundingClientRect().width));
+  const container = cells[0]!.parentElement!;
+  container.style.minWidth = "1400px";
+  // 0.6 and 0.3 share what the held pane leaves.
+  expect(widths()).toEqual([720, 320, 360]);
+
+  const divider = cells[0]!.nextElementSibling!;
+  // A press without a move leaves the layout as it was.
+  await userEvent.click(divider);
+  expect(widths()).toEqual([720, 320, 360]);
+  expect(storedSizes()).toEqual(sizes);
+
+  await dragDivider(divider, "row", -100);
+  await vi.waitFor(() => expect(widths()).toEqual([620, 420, 360]));
+  expect(storedSizes().map((size) => Math.round(size * 1400))).toEqual([620, 420, 360]);
+});
