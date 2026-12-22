@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
+import { SplitView } from "./splitView/SplitView";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
@@ -22,6 +23,7 @@ import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { selectSplitViewOpen, useSplitViewStore } from "../splitViewStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
@@ -104,6 +106,7 @@ export function ThreadRouteView({
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
   // One view per thread: its own window has the chat, so this one offers the way back.
   const poppedOut = useThreadPopout(serverThreadRef) !== undefined;
+  const splitViewOpen = useSplitViewStore(selectSplitViewOpen);
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
   const environmentUnreachable = useAtomValue(
     environmentUnreachableAtom(serverThreadRef?.environmentId ?? null),
@@ -266,7 +269,7 @@ export function ThreadRouteView({
       </>
     );
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
-    view = (
+    const chat = (
       <ChatView
         key={nextHandoffKey?.key}
         environmentId={target.threadRef.environmentId}
@@ -274,6 +277,7 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
+    view = splitViewOpen ? <SplitView routeRef={target.threadRef} focusedView={chat} /> : chat;
   }
 
   return (
