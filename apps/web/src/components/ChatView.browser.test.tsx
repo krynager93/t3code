@@ -2036,6 +2036,8 @@ it.each([
   "shortcut with a panel over the chat",
   "palette",
   "close shortcut",
+  "close shortcut on a touch device",
+  "close shortcut on a touch device down to one pane",
   "close button",
 ] as const)(
   "split view: going to a pane by %s types into its composer, not its open terminal",
@@ -2051,6 +2053,16 @@ it.each([
       return Effect.void;
     });
     using stack = new DisposableStack();
+    if (way.includes("touch device")) {
+      const realMatchMedia = window.matchMedia.bind(window);
+      stack.use(
+        vi
+          .spyOn(window, "matchMedia")
+          .mockImplementation((query) =>
+            realMatchMedia(query === "(pointer: coarse)" ? "all" : query),
+          ),
+      );
+    }
     stack.defer(() => useTerminalUiStateStore.getState().removeTerminalUiState(refOf(right.id)));
     useTerminalUiStateStore.getState().newTerminal(refOf(right.id), "drawer-terminal");
     if (way.startsWith("shortcut with a panel")) {
@@ -2058,7 +2070,14 @@ it.each([
     }
     await using app = await openSplitView(
       [left, right, third],
-      row("left", paneOf("left", left.id), paneOf("right", right.id), paneOf("third", third.id)),
+      way.endsWith("one pane")
+        ? sideBySide(left.id, right.id)
+        : row(
+            "left",
+            paneOf("left", left.id),
+            paneOf("right", right.id),
+            paneOf("third", third.id),
+          ),
     );
     if (way !== "shortcut with a panel over the chat") await page.viewport(3600, 1000);
     await expect.element(page.getByText(`Answer 0 for ${right.id}.`)).toBeVisible();
@@ -2089,7 +2108,7 @@ it.each([
     } else {
       watch();
       await userEvent.keyboard(
-        way === "close shortcut"
+        way.startsWith("close shortcut")
           ? "{Control>}{Alt>}\\{/Alt}{/Control}"
           : "{Control>}{Alt>}2{/Alt}{/Control}",
       );
@@ -2097,11 +2116,11 @@ it.each([
     await userEvent.keyboard("straight to it");
     await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
     await vi.waitFor(() =>
-      expect(paneElement("right").querySelector("[data-terminal-owner]")).not.toBeNull(),
+      expect(splitContainer().querySelector("[data-terminal-owner]")).not.toBeNull(),
     );
     // Long enough for the terminal to load and take a focus request meant for it.
     await vi.waitFor(() =>
-      expect(paneElement("right").querySelector(".xterm-helper-textarea, canvas")).not.toBeNull(),
+      expect(splitContainer().querySelector("[data-terminal-owner] canvas")).not.toBeNull(),
     );
     await userEvent.keyboard(" and on");
 
@@ -2239,6 +2258,10 @@ it.each(["overtaken", "blocked"] as const)(
   async (outcome) => {
     const left = threadWithHistory(`late-left-${outcome}`, 1);
     const right = threadWithHistory(`late-right-${outcome}`, 1);
+    using _open = answerTerminalOpen();
+    using stack = new DisposableStack();
+    stack.defer(() => useTerminalUiStateStore.getState().removeTerminalUiState(refOf(right.id)));
+    useTerminalUiStateStore.getState().newTerminal(refOf(right.id), "drawer-terminal");
     await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
     await expect.element(page.getByText(`Answer 0 for ${right.id}.`)).toBeVisible();
     const close = closeButton("left").element() as HTMLButtonElement;
@@ -2259,6 +2282,10 @@ it.each(["overtaken", "blocked"] as const)(
     await vi.waitFor(() => expect(storedLayout().focusedPaneId).toBe("right"));
     expect(shownThreads()).toEqual([left.id, right.id]);
     expect(panes()).toHaveLength(2);
+    // Nor does it send this later visit to the composer.
+    await vi.waitFor(() =>
+      expect(document.activeElement?.closest("[data-terminal-owner]")).not.toBeNull(),
+    );
   },
 );
 

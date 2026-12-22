@@ -109,15 +109,19 @@ function focusSplitPane(layout: SplitLayout, index: number, router: AnyRouter) {
   });
 }
 
-/** Puts the caret in the composer of the pane the caller is about to navigate to, to stay there. */
-function enterComposerOf(threadRef: ScopedThreadRef) {
-  focusComposerOnNavigation(threadRef);
+/**
+ * Puts the caret in the composer of the pane the caller is about to navigate to, to stay there.
+ * Returns a way to withdraw that for the navigation, when it does not happen.
+ */
+function enterComposerOf(threadRef: ScopedThreadRef): () => void {
+  const withdraw = focusComposerOnNavigation(threadRef);
   // Until the route arrives, keys would still go to the agent being left.
   document
     .querySelector<HTMLElement>(
       `[data-unfocused-pane="${CSS.escape(scopedThreadKey(threadRef))}"] ${COMPOSER_EDITOR_SELECTOR}`,
     )
     ?.focus({ preventScroll: true });
+  return withdraw;
 }
 
 const focusedPaneComposer = () =>
@@ -228,10 +232,12 @@ export function closePaneAndFollow(input: {
     return;
   }
   const callOffClose = closeFocusedPaneAt(routeRef, next);
+  const withdrawComposer = enterComposerOf(next);
   const cancel = () => {
     stopLoads();
     stopBlocked();
     callOffClose();
+    withdrawComposer();
   };
   // Lasts until the route leaves `next`, by when the close has been applied or never will be.
   const stopLoads = router.subscribe("onBeforeLoad", ({ toLocation }) => {
@@ -239,21 +245,19 @@ export function closePaneAndFollow(input: {
   });
   // The navigation stays pending when a history blocker declines it.
   const stopBlocked = onNavigationBlocked(router.history, cancel);
-  // Focusing the composer would raise a touch device's keyboard.
-  if (!isCoarsePointer()) enterComposerOf(next);
   void router
     .navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) })
     .catch(cancel);
 }
-
-const isCoarsePointer = () => window.matchMedia("(pointer: coarse)").matches;
 
 /** Closing a pane removes the button that was pressed, which leaves DOM focus nowhere. */
 function focusComposerIfFocusIsLost() {
   requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return;
     // Focusing the composer would raise a touch device's keyboard.
-    const composer = isCoarsePointer() ? undefined : focusedPaneComposer();
+    const composer = window.matchMedia("(pointer: coarse)").matches
+      ? undefined
+      : focusedPaneComposer();
     const target =
       composer ??
       document.querySelector<HTMLElement>("[data-split-view-container] [aria-current] button");

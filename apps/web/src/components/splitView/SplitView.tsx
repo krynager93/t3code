@@ -149,7 +149,10 @@ function useTooSmallFor(root: SplitNode, elementRef: RefObject<HTMLElement | nul
       if (!entry) return;
       const next = entry.contentRect.width < width || entry.contentRect.height < height;
       setTooSmall(next);
-      useSplitViewStore.setState({ onlyFocusedDrawn: next });
+      // Every resize lands here, and each write renders the store's readers.
+      if (useSplitViewStore.getState().onlyFocusedDrawn !== next) {
+        useSplitViewStore.setState({ onlyFocusedDrawn: next });
+      }
     });
   }, [elementRef, width, height]);
   return tooSmall;

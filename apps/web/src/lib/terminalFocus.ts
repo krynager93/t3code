@@ -155,13 +155,22 @@ export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId
   focusTerminal(threadRef, terminalId);
 }
 
-/** Has the thread a handler is about to navigate to start in its composer, whatever had focus there. */
-export function focusComposerOnNavigation(threadRef: ScopedThreadRef): void {
+/**
+ * Has the thread a handler is about to navigate to start in its composer, whatever had focus there.
+ * Returns a way to withdraw the request, for a navigation that does not happen.
+ */
+export function focusComposerOnNavigation(threadRef: ScopedThreadRef): () => void {
   const threadKey = scopedThreadKey(threadRef);
+  const request = requestedEntryOf(threadKey);
   composerRequestThreadKey = threadKey;
-  requestedEntry = requestedEntryOf(threadKey);
+  requestedEntry = request;
   navigationRequestThreadKey = null;
   pendingFocus = null;
+  return () => {
+    if (requestedEntry !== request) return;
+    composerRequestThreadKey = null;
+    requestedEntry = null;
+  };
 }
 
 /** Restores composer or terminal focus; what a navigating handler asked for takes precedence. */
