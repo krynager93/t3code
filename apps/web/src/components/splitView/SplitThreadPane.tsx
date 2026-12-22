@@ -80,7 +80,8 @@ function onPanelOpenedFromPane(
   router: AnyRouter,
   listener: () => void,
 ): () => void {
-  let movedOn = false;
+  // Until used, the pane has no link of its own waiting, only one from before it lost focus.
+  let movedOn = true;
   const onInput = ({ target, type }: Event) => {
     if (!(target instanceof Element)) return;
     if (pane.contains(target)) {
@@ -92,7 +93,7 @@ function onPanelOpenedFromPane(
     }
   };
   const doc = pane.ownerDocument;
-  const inputs = ["pointerdown", "keydown", "focusin"] as const;
+  const inputs = ["pointerdown", "keydown", "click", "focusin"] as const;
   for (const input of inputs) doc.addEventListener(input, onInput, true);
   const stopRoute = router.subscribe("onBeforeLoad", ({ pathChanged }) => {
     if (pathChanged) movedOn = true;
