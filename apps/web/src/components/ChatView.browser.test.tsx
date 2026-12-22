@@ -60,6 +60,7 @@ import {
 import { openCommandPalette } from "~/commandPaletteBus";
 import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useTerminalUiStateStore } from "~/terminalUiStateStore";
 import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { getRouter } from "~/router";
@@ -2008,12 +2009,8 @@ it("split view: a file link in an unfocused pane focuses it with the file open",
     .toBeVisible();
 });
 
-it("split view: running a code block in an unfocused pane focuses it and runs in its thread", async () => {
-  const left = threadWithHistory("run-left", 1);
-  const right = withAnswer(threadWithHistory("run-right", 1), "Run:\n\n```sh\necho hi\n```\n");
-  const opened = vi.fn();
-  const written = vi.fn();
-  using _open = answerRpc(
+const answerTerminalOpen = (opened: (input: unknown) => void = () => {}) =>
+  answerRpc(
     WS_METHODS.terminalOpen,
     (input: { readonly threadId: string; readonly terminalId: string; readonly cwd: string }) => {
       opened(input);
@@ -2032,6 +2029,97 @@ it("split view: running a code block in an unfocused pane focuses it and runs in
       });
     },
   );
+
+it.each([
+  "shortcut",
+  "shortcut with a panel",
+  "shortcut with a panel over the chat",
+  "palette",
+  "close shortcut",
+  "close button",
+] as const)(
+  "split view: going to a pane by %s types into its composer, not its open terminal",
+  async (way) => {
+    const slug = way.replaceAll(" ", "-");
+    const [left, right, third] = ["left", "right", "third"].map((name) =>
+      threadWithHistory(`enter-${name}-${slug}`, 1),
+    ) as [FakeThread, FakeThread, FakeThread];
+    const written = vi.fn();
+    using _open = answerTerminalOpen();
+    using _write = answerRpc(WS_METHODS.terminalWrite, (input: unknown) => {
+      written(input);
+      return Effect.void;
+    });
+    using stack = new DisposableStack();
+    stack.defer(() => useTerminalUiStateStore.getState().removeTerminalUiState(refOf(right.id)));
+    useTerminalUiStateStore.getState().newTerminal(refOf(right.id), "drawer-terminal");
+    if (way.startsWith("shortcut with a panel")) {
+      useRightPanelStore.getState().open(refOf(right.id), "diff");
+    }
+    await using app = await openSplitView(
+      [left, right, third],
+      row("left", paneOf("left", left.id), paneOf("right", right.id), paneOf("third", third.id)),
+    );
+    if (way !== "shortcut with a panel over the chat") await page.viewport(3600, 1000);
+    await expect.element(page.getByText(`Answer 0 for ${right.id}.`)).toBeVisible();
+    await pane("left").getByTestId("composer-editor").click();
+
+    const strays: string[] = [];
+    const onFocusIn = ({ target }: FocusEvent) => {
+      if (target instanceof Element && target.closest("button, [data-terminal-owner]")) {
+        strays.push(target.outerHTML.slice(0, 200));
+      }
+    };
+    const watch = () => {
+      document.addEventListener("focusin", onFocusIn);
+      stack.defer(() => document.removeEventListener("focusin", onFocusIn));
+    };
+    if (way === "palette") {
+      openCommandPalette();
+      const palette = page.getByTestId("command-palette");
+      await palette.getByRole("combobox").fill("Focus pane 2");
+      watch();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(palette).not.toBeInTheDocument();
+    } else if (way === "close button") {
+      const button = closeButton("left").element() as HTMLElement;
+      button.focus();
+      watch();
+      await userEvent.keyboard("{Enter}");
+    } else {
+      watch();
+      await userEvent.keyboard(
+        way === "close shortcut"
+          ? "{Control>}{Alt>}\\{/Alt}{/Control}"
+          : "{Control>}{Alt>}2{/Alt}{/Control}",
+      );
+    }
+    await userEvent.keyboard("straight to it");
+    await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+    await vi.waitFor(() =>
+      expect(paneElement("right").querySelector("[data-terminal-owner]")).not.toBeNull(),
+    );
+    // Long enough for the terminal to load and take a focus request meant for it.
+    await vi.waitFor(() =>
+      expect(paneElement("right").querySelector(".xterm-helper-textarea, canvas")).not.toBeNull(),
+    );
+    await userEvent.keyboard(" and on");
+
+    await vi.waitFor(() =>
+      expect(readComposerDraftPrompt(refOf(right.id))).toBe("straight to it and on"),
+    );
+    expect(readComposerDraftPrompt(refOf(left.id))).toBe("");
+    expect(written).not.toHaveBeenCalled();
+    expect(strays).toEqual([]);
+  },
+);
+
+it("split view: running a code block in an unfocused pane focuses it and runs in its thread", async () => {
+  const left = threadWithHistory("run-left", 1);
+  const right = withAnswer(threadWithHistory("run-right", 1), "Run:\n\n```sh\necho hi\n```\n");
+  const opened = vi.fn();
+  const written = vi.fn();
+  using _open = answerTerminalOpen(opened);
   using _write = answerRpc(WS_METHODS.terminalWrite, (input: unknown) => {
     written(input);
     return Effect.void;
@@ -2307,6 +2395,13 @@ it("split view: the narrow view can close empty panes and panes whose thread is 
   const composer = page.getByTestId("composer-editor");
   await composer.click();
   await userEvent.keyboard("{Control>}{Alt>}2{/Alt}{/Control}");
+  openCommandPalette();
+  const palette = page.getByTestId("command-palette");
+  await palette.getByRole("combobox").fill("Focus pane");
+  await expect.element(palette.getByRole("option", { name: /^Focus pane 1/ })).toBeVisible();
+  expect(palette.getByRole("option", { name: /^Focus pane 2/ }).query()).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(palette).not.toBeInTheDocument();
   splitContainer().style.maxWidth = "";
   await expect
     .element(page.getByRole("region", { name: "Pick a thread for this pane" }))
@@ -2461,12 +2556,19 @@ it("split view: palette commands act on the panes and leave focus where they put
   await expect.element(picker).toHaveFocus();
   await run("Close pane");
   await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, b.id]));
+  await expect.element(pane("right").getByTestId("composer-editor")).toHaveFocus();
 });
 
-it.each(["stays", "types elsewhere", "goes to another pane"] as const)(
+it.each([
+  "stays",
+  "uses the pane's own menu",
+  "types elsewhere",
+  "types in the palette",
+  "goes to another pane",
+] as const)(
   "split view: a slow link's panel takes focus only if the user %s",
   async (meanwhile) => {
-    const slug = meanwhile.replaceAll(" ", "-");
+    const slug = meanwhile.replaceAll(/\W/g, "-");
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const [left, third] = [`slow-left-${slug}`, `slow-third-${slug}`].map((name) =>
       threadWithHistory(name, 1),
@@ -2526,6 +2628,20 @@ it.each(["stays", "types elsewhere", "goes to another pane"] as const)(
       await composer("left").click();
       await userEvent.keyboard("half a ");
     }
+    const search = page.getByTestId("command-palette").getByRole("combobox");
+    if (meanwhile === "uses the pane's own menu") {
+      await pane("right")
+        .getByRole("button", { name: /GPT-5.4/ })
+        .click();
+      await vi.waitFor(() =>
+        expect(paneElement("right").contains(document.activeElement)).toBe(false),
+      );
+      await userEvent.keyboard("gpt");
+    }
+    if (meanwhile === "types in the palette") {
+      openCommandPalette();
+      await search.fill("half a ");
+    }
     if (meanwhile === "goes to another pane") {
       await userEvent.keyboard("{Control>}{Alt>}3{/Alt}{/Control}");
       await expect.element(composer("third")).toHaveFocus();
@@ -2539,15 +2655,20 @@ it.each(["stays", "types elsewhere", "goes to another pane"] as const)(
         useRightPanelStore.getState().byThreadKey[scopedThreadKey(refOf(right.id))]?.isOpen,
       ).toBe(true),
     );
-    if (meanwhile === "stays") {
+    if (meanwhile === "stays" || meanwhile === "uses the pane's own menu") {
       await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
       await vi.waitFor(() =>
         expect(document.activeElement?.closest('[data-workspace-area="panel"]')).not.toBeNull(),
       );
       return;
     }
-    const kept = meanwhile === "types elsewhere" ? left : third;
+    const kept = meanwhile === "goes to another pane" ? third : left;
     await userEvent.keyboard("sentence");
+    if (meanwhile === "types in the palette") {
+      await expect.element(search).toHaveValue("half a sentence");
+      expect(app.pathname()).toBe(pathOf(left));
+      return;
+    }
     expect(app.pathname()).toBe(pathOf(kept));
     await vi.waitFor(() =>
       expect(readComposerDraftPrompt(refOf(kept.id))).toBe(

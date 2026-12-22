@@ -9,6 +9,8 @@ export function useFocusComposerOnThreadOpen(
   root: HTMLElement | null,
   enabled: boolean,
   terminalOpen: boolean,
+  /** Focusing the composer raises a touch device's keyboard, so there only a request does it. */
+  isCoarsePointer: boolean,
   focusComposer: () => void,
 ) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores DOM focus on thread entry and after the drawer opens or closes
@@ -16,7 +18,8 @@ export function useFocusComposerOnThreadOpen(
     if (!threadRef || !enabled || !root) return;
     return restoreFocusOnThreadEnter(threadRef, {
       root,
-      focusComposer: () => {
+      focusComposer: (requested) => {
+        if (isCoarsePointer && !requested) return;
         // Keep focus on a sidebar rename input or the draft project picker trigger.
         const active = root.ownerDocument.activeElement;
         if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
@@ -29,6 +32,7 @@ export function useFocusComposerOnThreadOpen(
     enabled,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Drawer visibility changes also restore focus after explicit open/close actions.
     terminalOpen,
+    isCoarsePointer,
     focusComposer,
   ]);
 }

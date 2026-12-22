@@ -494,12 +494,10 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
         // The panel of a thread in its own window is in that window.
         const threadRef = parseScopedThreadKey(threadKey);
         const view = threadRef ? threadPopoutWindow(threadRef) : undefined;
-        // Only the focused pane draws its panel, so the one on screen can be another thread's.
+        // An unfocused split pane draws no panel, and asks for this itself when it takes focus.
         const unfocusedPane = `[data-unfocused-pane="${CSS.escape(threadKey)}"]`;
-        requestWorkspaceFocus(
-          { area: "panel", ready: () => document.querySelector(unfocusedPane) === null },
-          view?.document,
-        );
+        if (document.querySelector(unfocusedPane)) continue;
+        requestWorkspaceFocus({ area: "panel" }, view?.document);
       }
     }
   });

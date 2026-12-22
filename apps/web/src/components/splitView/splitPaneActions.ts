@@ -19,9 +19,15 @@ import { getCommandPaletteOpener } from "../../commandPaletteStore";
 import { onNavigationBlocked } from "../../lib/navigationBlockers";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { randomUUID } from "../../lib/utils";
+import { focusComposerOnNavigation } from "../../lib/terminalFocus";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { closeFocusedPaneAt, readSplitLayout, updateSplitLayout } from "../../splitViewStore";
+import {
+  closeFocusedPaneAt,
+  readSplitLayout,
+  updateSplitLayout,
+  useSplitViewStore,
+} from "../../splitViewStore";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../../threadRoutes";
@@ -83,26 +89,41 @@ function focusSplitPane(layout: SplitLayout, index: number, router: AnyRouter) {
   if (pane === undefined) return;
   const { id, threadRef } = pane;
   if (threadRef === null) {
-    const area = splitPickerArea(id);
-    // The narrow view leaves it out, and the request would wait for it to appear.
-    if (document.querySelector(`[data-workspace-area="${CSS.escape(area)}"]`)) {
-      requestWorkspaceFocus({ area });
+    // Without a picker on screen the request would wait for one.
+    if (!useSplitViewStore.getState().onlyFocusedDrawn) {
+      requestWorkspaceFocus({ area: splitPickerArea(id) });
     }
     return;
   }
-  if (id === layout.focusedPaneId) return requestWorkspaceContentFocus();
+  if (id === layout.focusedPaneId) {
+    const composer = focusedPaneComposer();
+    if (composer) composer.focus({ preventScroll: true });
+    else requestWorkspaceContentFocus();
+    return;
+  }
   if (!canFocus(pane)) return;
+  enterComposerOf(threadRef);
+  void router.navigate({
+    to: "/$environmentId/$threadId",
+    params: buildThreadRouteParams(threadRef),
+  });
+}
+
+/** Puts the caret in the composer of the pane the caller is about to navigate to, to stay there. */
+function enterComposerOf(threadRef: ScopedThreadRef) {
+  focusComposerOnNavigation(threadRef);
   // Until the route arrives, keys would still go to the agent being left.
   document
     .querySelector<HTMLElement>(
       `[data-unfocused-pane="${CSS.escape(scopedThreadKey(threadRef))}"] ${COMPOSER_EDITOR_SELECTOR}`,
     )
     ?.focus({ preventScroll: true });
-  void router.navigate({
-    to: "/$environmentId/$threadId",
-    params: buildThreadRouteParams(threadRef),
-  });
 }
+
+const focusedPaneComposer = () =>
+  [...document.querySelectorAll<HTMLElement>(COMPOSER_EDITOR_SELECTOR)].find(
+    (editor) => !isInSideChatPane(editor),
+  );
 
 /** Whether "Open in split" can show the thread: an archived or tag-hidden one gets no pane. */
 export function canOpenInSplit(threadRef: ScopedThreadRef): boolean {
@@ -218,21 +239,21 @@ export function closePaneAndFollow(input: {
   });
   // The navigation stays pending when a history blocker declines it.
   const stopBlocked = onNavigationBlocked(router.history, cancel);
+  // Focusing the composer would raise a touch device's keyboard.
+  if (!isCoarsePointer()) enterComposerOf(next);
   void router
     .navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) })
     .catch(cancel);
 }
+
+const isCoarsePointer = () => window.matchMedia("(pointer: coarse)").matches;
 
 /** Closing a pane removes the button that was pressed, which leaves DOM focus nowhere. */
 function focusComposerIfFocusIsLost() {
   requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return;
     // Focusing the composer would raise a touch device's keyboard.
-    const composer = window.matchMedia("(pointer: coarse)").matches
-      ? undefined
-      : [...document.querySelectorAll<HTMLElement>(COMPOSER_EDITOR_SELECTOR)].find(
-          (editor) => !isInSideChatPane(editor),
-        );
+    const composer = isCoarsePointer() ? undefined : focusedPaneComposer();
     const target =
       composer ??
       document.querySelector<HTMLElement>("[data-split-view-container] [aria-current] button");

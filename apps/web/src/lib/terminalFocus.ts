@@ -50,6 +50,27 @@ let enteredThreadKey: string | null = null;
 // Drawer visibility reruns reuse the root; a remounted chat must not inherit parked requests.
 const lastEnteredThreadByRoot = new WeakMap<HTMLElement, string>();
 let navigationRequestThreadKey: string | null = null;
+let composerRequestThreadKey: string | null = null;
+// The last thread entered with a handler's focus request, and how often the user had opened its
+// panel by then. Unlike the marks above it outlives the entry, which its panel can mount after.
+let requestedEntry: { readonly threadKey: string; readonly panelOpens: number } | null = null;
+const panelOpensOf = (threadKey: string) =>
+  useRightPanelStore.getState().openRevisionByThreadKey[threadKey] ?? 0;
+const requestedEntryOf = (threadKey: string) => ({
+  threadKey,
+  panelOpens: panelOpensOf(threadKey),
+});
+
+/**
+ * Whether a panel that opens over the thread's chat has to leave focus where a navigating handler
+ * put it. Once the user opens the panel themselves, it takes focus as usual.
+ */
+export function panelLeavesEntryFocus(threadRef: ScopedThreadRef): boolean {
+  const threadKey = scopedThreadKey(threadRef);
+  return (
+    requestedEntry?.threadKey === threadKey && requestedEntry.panelOpens === panelOpensOf(threadKey)
+  );
+}
 const reentryTargets = new Set<{
   readonly threadKey: string;
   readonly doc: Document;
@@ -129,15 +150,33 @@ export function focusPanelTerminalAfterClose(
 export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId: string): void {
   const threadKey = scopedThreadKey(threadRef);
   navigationRequestThreadKey = threadKey === enteredThreadKey ? null : threadKey;
+  composerRequestThreadKey = null;
+  requestedEntry = requestedEntryOf(threadKey);
   focusTerminal(threadRef, terminalId);
 }
 
-/** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
+/** Has the thread a handler is about to navigate to start in its composer, whatever had focus there. */
+export function focusComposerOnNavigation(threadRef: ScopedThreadRef): void {
+  const threadKey = scopedThreadKey(threadRef);
+  composerRequestThreadKey = threadKey;
+  requestedEntry = requestedEntryOf(threadKey);
+  navigationRequestThreadKey = null;
+  pendingFocus = null;
+}
+
+/** Restores composer or terminal focus; what a navigating handler asked for takes precedence. */
 export function restoreFocusOnThreadEnter(
   threadRef: ScopedThreadRef,
-  content: { readonly root: HTMLElement; readonly focusComposer: () => void },
+  content: {
+    readonly root: HTMLElement;
+    /** `requested` when a handler asked for the composer, not when entry falls back to it. */
+    readonly focusComposer: (requested: boolean) => void;
+  },
 ): () => void {
   const threadKey = scopedThreadKey(threadRef);
+  const composerRequested = composerRequestThreadKey === threadKey;
+  composerRequestThreadKey = null;
+  if (requestedEntry?.threadKey !== threadKey) requestedEntry = null;
   const requestedByHandler =
     navigationRequestThreadKey === threadKey ||
     (lastEnteredThreadByRoot.get(content.root) === threadKey &&
@@ -207,7 +246,7 @@ export function restoreFocusOnThreadEnter(
       ? panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId)
       : null;
     if (previous === "composer") {
-      content.focusComposer();
+      content.focusComposer(false);
     } else if (
       previous &&
       ((drawer.terminalOpen &&
@@ -220,9 +259,12 @@ export function restoreFocusOnThreadEnter(
       focusTerminal(threadRef, previous.terminalId);
     } else if (drawer.terminalOpen && drawer.activeTerminalId) {
       focusTerminal(threadRef, drawer.activeTerminalId);
-    } else content.focusComposer();
+    } else content.focusComposer(false);
   };
-  if (requestedByHandler) remember();
+  if (composerRequested) {
+    lastThreadFocus.set(threadKey, "composer");
+    content.focusComposer(true);
+  } else if (requestedByHandler) remember();
   else restore();
   const reentry = { threadKey, doc: content.root.ownerDocument, restore };
   reentryTargets.add(reentry);

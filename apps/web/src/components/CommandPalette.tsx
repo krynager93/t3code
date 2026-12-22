@@ -592,9 +592,8 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
-  const paneCount = useSplitViewStore((state) =>
-    state.layout === null ? 1 : splitPanes(state.layout).length,
-  );
+  const splitLayout = useSplitViewStore((state) => state.layout);
+  const onlyFocusedPaneDrawn = useSplitViewStore((state) => state.onlyFocusedDrawn);
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -1936,6 +1935,7 @@ function OpenCommandPaletteDialog(props: {
 
   if (activeThread !== null && paletteRouteTarget?.kind === "server") {
     const { threadRef } = paletteRouteTarget;
+    const panes = splitLayout === null ? [] : splitPanes(splitLayout);
     const pushSplitViewItem = (
       command: SplitViewCommand,
       title: string,
@@ -1949,7 +1949,7 @@ function OpenCommandPaletteDialog(props: {
         title,
         icon,
         shortcutCommand: command,
-        shortcutContext: { splitViewOpen: paneCount > 1 },
+        shortcutContext: { splitViewOpen: panes.length > 1 },
         run: async () => runSplitViewCommand(command, { routeRef: threadRef, router, gt }),
       });
     pushSplitViewItem(
@@ -1964,14 +1964,16 @@ function OpenCommandPaletteDialog(props: {
       <Rows2Icon className={ITEM_ICON_CLASS} />,
       ["row", "below"],
     );
-    if (paneCount > 1) {
+    if (panes.length > 1) {
       pushSplitViewItem(
         "splitView.closePane",
         gt`Close pane`,
         <XIcon className={ITEM_ICON_CLASS} />,
         ["unsplit"],
       );
-      for (const [index, command] of SPLIT_VIEW_FOCUS_COMMANDS.slice(0, paneCount).entries()) {
+      for (const [index, pane] of panes.entries()) {
+        const command = SPLIT_VIEW_FOCUS_COMMANDS[index];
+        if (!command || (onlyFocusedPaneDrawn && pane.threadRef === null)) continue;
         pushSplitViewItem(
           command,
           gt`Focus pane ${{ number: index + 1 }}`,

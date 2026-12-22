@@ -42,6 +42,8 @@ interface SplitViewState {
    * it, the route's thread would have no pane and would take over the one left focused.
    */
   readonly closing: { readonly paneId: string; readonly target: ScopedThreadRef } | null;
+  /** The window is too small for the panes, so an open split draws only the focused one. */
+  readonly onlyFocusedDrawn: boolean;
 }
 
 /**
@@ -51,6 +53,7 @@ interface SplitViewState {
 export const useSplitViewStore = create<SplitViewState>(() => ({
   layout: readStoredSplitLayout(),
   closing: null,
+  onlyFocusedDrawn: false,
 }));
 
 export const selectSplitViewOpen = (state: SplitViewState): boolean =>

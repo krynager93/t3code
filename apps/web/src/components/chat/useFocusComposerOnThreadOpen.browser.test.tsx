@@ -14,6 +14,7 @@ function ThreadProbe(props: { threadId: string }) {
     root,
     true,
     false,
+    false,
     () => composerRef.current?.focus(),
   );
   return (

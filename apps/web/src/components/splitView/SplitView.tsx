@@ -1,4 +1,3 @@
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   assignThread,
   equalizeSplit,
@@ -15,22 +14,13 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  Fragment,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { useComposerHandleContext } from "../../composerHandleContext";
 import { useResizeDrag } from "../../hooks/useResizeDrag";
-import { isInSideChatPane } from "../../lib/sideChatPane";
 import { observeResize } from "../../lib/observeResize";
+import { focusComposerOnNavigation } from "../../lib/terminalFocus";
 import { cn } from "../../lib/utils";
-import { updateSplitLayout, useSplitLayout } from "../../splitViewStore";
+import { updateSplitLayout, useSplitLayout, useSplitViewStore } from "../../splitViewStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { SplitChipStrip } from "./SplitChipStrip";
 import { closePaneAndFollow, splitPaneOrExplain } from "./splitPaneActions";
@@ -85,28 +75,11 @@ function SplitPanes({
   const gt = useGT();
   const router = useRouter();
   const navigate = useNavigate();
-  const composerRef = useComposerHandleContext();
-  const routeKey = threadKey(routeRef);
-  const composerEntryKey = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const tooSmall = useTooSmallFor(layout.root, rootRef);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus into the full composer that replaced the embedded one the user entered
-  useEffect(() => {
-    const entered = composerEntryKey.current === routeKey;
-    composerEntryKey.current = null;
-    if (!entered) return;
-    // The new chat restores its own last focus first, which can be a terminal.
-    const frame = requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (active?.closest('[data-workspace-area="composer"]') && !isInSideChatPane(active)) return;
-      composerRef?.current?.focusAtEnd();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [composerRef, routeKey]);
-
   const focusThread = (threadRef: ScopedThreadRef, enterComposer = false) => {
-    composerEntryKey.current = enterComposer ? threadKey(threadRef) : null;
+    if (enterComposer) focusComposerOnNavigation(threadRef);
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(threadRef),
@@ -174,7 +147,9 @@ function useTooSmallFor(root: SplitNode, elementRef: RefObject<HTMLElement | nul
     if (elementRef.current === null) return;
     return observeResize(elementRef.current, ([entry]) => {
       if (!entry) return;
-      setTooSmall(entry.contentRect.width < width || entry.contentRect.height < height);
+      const next = entry.contentRect.width < width || entry.contentRect.height < height;
+      setTooSmall(next);
+      useSplitViewStore.setState({ onlyFocusedDrawn: next });
     });
   }, [elementRef, width, height]);
   return tooSmall;

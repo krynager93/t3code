@@ -8,7 +8,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { SplitDirection, SplitPane } from "@t3tools/client-runtime/state/split-layout";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
   useEffect,
@@ -27,6 +27,7 @@ import { observeResize } from "../../lib/observeResize";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { focusTerminalOnNavigation } from "../../lib/terminalFocus";
 import { cn } from "../../lib/utils";
+import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { RIGHT_PANEL_SHEET_MAX_WIDTH } from "../../rightPanelLayout";
 import { onRightPanelOpenedByUser, useRightPanelStore } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
@@ -71,40 +72,48 @@ const CONTROL_SELECTOR = [
 ].join(",");
 
 /**
- * Runs `listener` when the user opens `threadRef`'s panel. A slow link opens it late, which counts
- * only while the user has not moved on from `pane`, or it would take the caret from where they type.
+ * Follows whether the user has moved on from a pane, for a slow link there that opens its panel
+ * late: taking focus then would take the caret from where they type. Spread `ownInput` on the pane.
  */
-function onPanelOpenedFromPane(
-  pane: HTMLElement,
-  threadRef: ScopedThreadRef,
-  router: AnyRouter,
-  listener: () => void,
-): () => void {
+function useMovedOn() {
+  const router = useRouter();
   // Until used, the pane has no link of its own waiting, only one from before it lost focus.
-  let movedOn = true;
-  const onInput = ({ target, type }: Event) => {
-    if (!(target instanceof Element)) return;
-    if (pane.contains(target)) {
-      // Code can move focus here too, so only a press or a key shows that the user is back.
-      if (type !== "focusin") movedOn = false;
-    } else if (target.closest("[data-workspace-area], [data-split-view-container]") !== null) {
-      // A menu or dialog the pane opened is outside it, but in neither of these.
-      movedOn = true;
-    }
+  const state = useRef({ movedOn: true, beforeFocus: true });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the window's input and to the router, for input outside the pane
+  useEffect(() => {
+    const onInput = ({ target, type }: Event) => {
+      // A native-style context menu is outside React, and opens only from what the user is in.
+      if (target instanceof Element && target.closest("[data-context-menu]")) return;
+      const { current } = state;
+      if (type === "focusin") current.beforeFocus = current.movedOn;
+      current.movedOn = true;
+    };
+    const inputs = ["pointerdown", "keydown", "click", "focusin"] as const;
+    for (const input of inputs) document.addEventListener(input, onInput, true);
+    const stopRoute = router.subscribe("onBeforeLoad", ({ pathChanged }) => {
+      if (pathChanged) state.current.movedOn = true;
+    });
+    return () => {
+      for (const input of inputs) document.removeEventListener(input, onInput, true);
+      stopRoute();
+    };
+  }, [router]);
+  // React runs these after the document's listener, also for the pane's own menus and dialogs,
+  // whose events reach it through their portals.
+  const onOwnInput = () => {
+    state.current.movedOn = false;
   };
-  const doc = pane.ownerDocument;
-  const inputs = ["pointerdown", "keydown", "click", "focusin"] as const;
-  for (const input of inputs) doc.addEventListener(input, onInput, true);
-  const stopRoute = router.subscribe("onBeforeLoad", ({ pathChanged }) => {
-    if (pathChanged) movedOn = true;
-  });
-  const stopPanel = onRightPanelOpenedByUser(threadRef, () => {
-    if (!movedOn) listener();
-  });
-  return () => {
-    for (const input of inputs) doc.removeEventListener(input, onInput, true);
-    stopRoute();
-    stopPanel();
+  return {
+    readMovedOn: () => state.current.movedOn,
+    ownInput: {
+      onPointerDownCapture: onOwnInput,
+      onKeyDownCapture: onOwnInput,
+      onClickCapture: onOwnInput,
+      // Code can move focus here too, so it does not show that the user is back.
+      onFocusCapture: () => {
+        state.current.movedOn = state.current.beforeFocus;
+      },
+    },
   };
 }
 
@@ -251,19 +260,23 @@ function EmbeddedThread({
   readonly threadRef: ScopedThreadRef;
   readonly onFocusThread: FocusThread;
 }) {
-  const router = useRouter();
   const paneRef = useRef<HTMLDivElement>(null);
+  const { readMovedOn, ownInput } = useMovedOn();
   const runShellCommand = useRunShellCommand(threadRef);
-  const focusPane = useEffectEvent(() => onFocusThread(threadRef));
+  const onPanelOpened = useEffectEvent(() => {
+    const pane = paneRef.current;
+    if (pane === null || readMovedOn()) return;
+    onFocusThread(threadRef);
+    // The panel on screen until then is the other pane's.
+    requestWorkspaceFocus({ area: "panel", ready: () => !pane.isConnected });
+  });
   const { environmentId, threadId } = threadRef;
   // Every link, chip and menu here opens the right panel through its store, and only the full chat draws it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the right panel store, whose callers do not know about panes
-  useEffect(() => {
-    if (paneRef.current === null) return;
-    return onPanelOpenedFromPane(paneRef.current, { environmentId, threadId }, router, () =>
-      focusPane(),
-    );
-  }, [environmentId, router, threadId]);
+  useEffect(
+    () => onRightPanelOpenedByUser({ environmentId, threadId }, () => onPanelOpened()),
+    [environmentId, threadId],
+  );
   // The diff panel and the terminal drawer belong to the full chat, which focusing mounts.
   const panel: SideChatParentPanel = {
     hostRef: threadRef,
@@ -305,6 +318,7 @@ function EmbeddedThread({
       data-side-chat-pane
       data-unfocused-pane={scopedThreadKey(threadRef)}
       className="flex min-h-0 flex-1 flex-col contain-layout"
+      {...ownInput}
       onClick={onClick}
       onKeyUp={onKeyUp}
     >
