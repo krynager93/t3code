@@ -552,6 +552,10 @@
       "types": "./src/state/threadStatus.ts",
       "default": "./src/state/threadStatus.ts"
     },
+    "./state/thread-attention": {
+      "types": "./src/state/threadAttention.ts",
+      "default": "./src/state/threadAttention.ts"
+    },
     "./state/thread-list-environments": {
       "types": "./src/state/threadListEnvironments.ts",
       "default": "./src/state/threadListEnvironments.ts"
