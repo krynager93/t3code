@@ -27,6 +27,8 @@ export interface WorkspaceFocusTarget {
   area: string;
   selector?: string;
   restore?: boolean;
+  /** While false, the request waits. */
+  ready?: () => boolean;
 }
 
 function workspaceArea(element: Element): HTMLElement | null {
@@ -218,8 +220,11 @@ export function createWorkspaceFocusController(doc: Document) {
     return false;
   };
   const focus = (name: string, restore = true, selector?: string, keepScroll = false) => {
+    // A name means the focused pane's area. The other panes hold other agents' composers, so
+    // they never stand in for one that is still loading.
     const areas = Array.from(doc.querySelectorAll<HTMLElement>(AREA_SELECTOR)).filter(
-      isWorkspaceElementVisible,
+      (element) =>
+        element.closest("[data-unfocused-pane]") === null && isWorkspaceElementVisible(element),
     );
     const area =
       name === "content"
@@ -408,7 +413,12 @@ export function createWorkspaceFocusController(doc: Document) {
   const schedule = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      if (pending && focus(pending.area, pending.restore, pending.selector)) cancelRequest();
+      if (
+        pending &&
+        pending.ready?.() !== false &&
+        focus(pending.area, pending.restore, pending.selector)
+      )
+        cancelRequest();
     });
   };
   const request = (target: WorkspaceFocusTarget) => {
@@ -484,7 +494,12 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
         // The panel of a thread in its own window is in that window.
         const threadRef = parseScopedThreadKey(threadKey);
         const view = threadRef ? threadPopoutWindow(threadRef) : undefined;
-        requestWorkspaceFocus({ area: "panel" }, view?.document);
+        // Only the focused pane draws its panel, so the one on screen can be another thread's.
+        const unfocusedPane = `[data-unfocused-pane="${CSS.escape(threadKey)}"]`;
+        requestWorkspaceFocus(
+          { area: "panel", ready: () => document.querySelector(unfocusedPane) === null },
+          view?.document,
+        );
       }
     }
   });

@@ -4,30 +4,134 @@ import {
   paneAfterClose,
   singlePaneLayout,
   splitPane,
+  splitPanes,
   type SplitDirection,
+  type SplitLayout,
   type SplitPane,
 } from "@t3tools/client-runtime/state/split-layout";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { SPLIT_VIEW_KEYBINDING_COMMANDS, type ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { useGT } from "gt-react";
 
+import { getCommandPaletteOpener } from "../../commandPaletteStore";
 import { onNavigationBlocked } from "../../lib/navigationBlockers";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { randomUUID } from "../../lib/utils";
+import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import {
-  closeFocusedPaneAt,
-  focusPickerOnMount,
-  readSplitLayout,
-  updateSplitLayout,
-} from "../../splitViewStore";
+import { closeFocusedPaneAt, readSplitLayout, updateSplitLayout } from "../../splitViewStore";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../../threadRoutes";
 import { toastManager } from "../ui/toast";
 
 export const COMPOSER_EDITOR_SELECTOR = '[data-workspace-area="composer"] [contenteditable="true"]';
+
+export type SplitViewCommand = (typeof SPLIT_VIEW_KEYBINDING_COMMANDS)[number];
+
+/** In the order of the numbers the pane headers show. */
+export const SPLIT_VIEW_FOCUS_COMMANDS = SPLIT_VIEW_KEYBINDING_COMMANDS.filter((command) =>
+  command.startsWith("splitView.focus."),
+);
+
+/** The workspace area of an empty pane's thread picker. */
+export const splitPickerArea = (paneId: string) => `split-picker:${paneId}`;
+
+/** Runs a shortcut's or palette row's command in the window showing `routeRef`. */
+export function runSplitViewCommand(
+  command: SplitViewCommand,
+  window: {
+    readonly routeRef: ScopedThreadRef;
+    readonly router: AnyRouter;
+    readonly gt: ReturnType<typeof useGT>;
+  },
+) {
+  const layout = readSplitLayout(window.routeRef);
+  switch (command) {
+    case "splitView.splitRight":
+    case "splitView.splitDown":
+      splitPaneOrExplain({
+        ...window,
+        direction: command === "splitView.splitRight" ? "row" : "column",
+        paneId: currentPaneId(layout),
+      });
+      return;
+    case "splitView.closePane":
+      if (splitPanes(layout).length > 1) {
+        closePaneAndFollow({ ...window, paneId: currentPaneId(layout) });
+      }
+      return;
+    default:
+      focusSplitPane(layout, SPLIT_VIEW_FOCUS_COMMANDS.indexOf(command), window.router);
+  }
+}
+
+/** The empty pane the user is in, which the route can't focus, or else the focused pane. */
+function currentPaneId(layout: SplitLayout): string {
+  const area = (getCommandPaletteOpener() ?? document.activeElement)?.closest<HTMLElement>(
+    "[data-workspace-area]",
+  )?.dataset.workspaceArea;
+  return (
+    splitPanes(layout).find((pane) => splitPickerArea(pane.id) === area)?.id ?? layout.focusedPaneId
+  );
+}
+
+function focusSplitPane(layout: SplitLayout, index: number, router: AnyRouter) {
+  const pane = splitPanes(layout)[index];
+  if (pane === undefined) return;
+  const { id, threadRef } = pane;
+  if (threadRef === null) {
+    const area = splitPickerArea(id);
+    // The narrow view leaves it out, and the request would wait for it to appear.
+    if (document.querySelector(`[data-workspace-area="${CSS.escape(area)}"]`)) {
+      requestWorkspaceFocus({ area });
+    }
+    return;
+  }
+  if (id === layout.focusedPaneId) return requestWorkspaceContentFocus();
+  if (!canFocus(pane)) return;
+  // Until the route arrives, keys would still go to the agent being left.
+  document
+    .querySelector<HTMLElement>(
+      `[data-unfocused-pane="${CSS.escape(scopedThreadKey(threadRef))}"] ${COMPOSER_EDITOR_SELECTOR}`,
+    )
+    ?.focus({ preventScroll: true });
+  void router.navigate({
+    to: "/$environmentId/$threadId",
+    params: buildThreadRouteParams(threadRef),
+  });
+}
+
+/** Whether "Open in split" can show the thread: an archived or tag-hidden one gets no pane. */
+export function canOpenInSplit(threadRef: ScopedThreadRef): boolean {
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(threadRef));
+  return (
+    shell !== null &&
+    shell.archivedAt === null &&
+    shell.deletedAt === null &&
+    !appAtomRegistry.get(environmentThreadShells.hiddenThreadKeysAtom).has(threadKey(threadRef))
+  );
+}
+
+/**
+ * Gives the thread a pane to the right of the focused one, unless a pane has it already. Returns
+ * whether a pane now has it, for the caller to go to the thread.
+ */
+export function openInSplit(input: {
+  readonly routeRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef;
+  readonly gt: ReturnType<typeof useGT>;
+}): boolean {
+  const { routeRef, threadRef } = input;
+  if (!canOpenInSplit(threadRef)) return false;
+  return (
+    splitPanes(readSplitLayout(routeRef)).some(
+      (pane) => pane.threadRef !== null && threadKey(pane.threadRef) === threadKey(threadRef),
+    ) || splitPaneOrExplain({ ...input, direction: "row" }) !== null
+  );
+}
 
 /**
  * Splits `paneId` (the focused pane by default) of the window showing `routeRef`, or says in a
@@ -61,8 +165,8 @@ export function splitPaneOrExplain(input: {
     });
     return null;
   }
-  if (threadRef === null) focusPickerOnMount(newId);
   updateSplitLayout(routeRef, () => next);
+  if (threadRef === null) requestWorkspaceFocus({ area: splitPickerArea(newId) });
   return newId;
 }
 

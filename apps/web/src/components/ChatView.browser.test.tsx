@@ -15,6 +15,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderSessionId,
   RuntimeRequestId,
+  SourceControlProviderKind,
   ThreadId,
   TurnItemId,
   WS_METHODS,
@@ -33,12 +34,13 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { useGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import appStyles from "~/index.css?inline";
 import { AppRoot } from "~/AppRoot";
+import { threadShortcutContext } from "~/components/Sidebar.logic";
+import { canOpenInSplit } from "~/components/splitView/splitPaneActions";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -55,11 +57,12 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
+import { openCommandPalette } from "~/commandPaletteBus";
+import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { environmentCatalog } from "~/connection/catalog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { getRouter } from "~/router";
-import { splitPaneOrExplain } from "~/components/splitView/splitPaneActions";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import {
@@ -1541,6 +1544,7 @@ async function openSplitView(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${threads[0]!.id}`] }),
   );
   await router.load();
+  stack.defer(startWorkspaceFocus(router));
   stack.use(await render(<AppRoot router={router} />, { router: false }));
   const opened = stack.move();
   return {
@@ -1743,7 +1747,12 @@ it("split view: shows a pane whose thread is gone as gone", async () => {
 });
 
 const row = (focusedPaneId: string, ...children: ReadonlyArray<SplitNode>): SplitLayout => ({
-  root: { kind: "split", direction: "row", sizes: children.map(() => 1), children },
+  root: {
+    kind: "split",
+    direction: "row",
+    sizes: children.map(() => 1 / children.length),
+    children,
+  },
   focusedPaneId,
 });
 const emptyPane = (id: string): SplitNode => ({ kind: "pane", id, threadRef: null });
@@ -1810,16 +1819,18 @@ it("split view: splitting adds a pane that offers other recent threads, and pick
   await expect.element(page.getByText("Answer 0 for pick-left.")).toBeVisible();
   expect(panes()).toHaveLength(0);
 
-  splitPaneOrExplain({
-    routeRef: refOf(left.id),
-    direction: "row",
-    gt: ((strings: TemplateStringsArray) => strings[0]) as unknown as ReturnType<typeof useGT>,
-  });
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("{Control>}\\{/Control}");
   const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
   const choice = picker.getByRole("button");
   await expect.element(choice).toHaveFocus();
   await expect.element(choice.getByText(other.title)).toBeVisible();
   expect(app.pathname()).toBe(pathOf(left));
+  expect([other, archived, hidden].map((thread) => canOpenInSplit(refOf(thread.id)))).toEqual([
+    true,
+    false,
+    false,
+  ]);
 
   await choice.click();
   await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(other)));
@@ -2041,6 +2052,15 @@ it("split view: running a code block in an unfocused pane focuses it and runs in
   expect(
     useRightPanelStore.getState().byThreadKey[scopedThreadKey(refOf(right.id))]?.maximized ?? false,
   ).toBe(false);
+
+  // The terminal takes every key it is given, so the shortcut has to run before it.
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest("[data-terminal-owner]")).not.toBeNull(),
+  );
+  await userEvent.keyboard("{Control>}{Alt>}1{/Alt}{/Control}");
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(left)));
+  await userEvent.keyboard("to left");
+  await vi.waitFor(() => expect(readComposerDraftPrompt(refOf(left.id))).toBe("to left"));
 });
 
 it("split view: keeps every nested pane at its minimum while an outer divider moves", async () => {
@@ -2280,9 +2300,259 @@ it("split view: the narrow view can close empty panes and panes whose thread is 
     .getByRole("navigation", { name: "Other panes" })
     .getByRole("button", { name: "Close pane" });
   await vi.waitFor(() => expect(close.elements()).toHaveLength(2));
+  expect(paneElement("left").getBoundingClientRect().width).toBe(
+    splitContainer().getBoundingClientRect().width,
+  );
+  // The narrow view draws no picker to go to, and must not go to it later.
+  const composer = page.getByTestId("composer-editor");
+  await composer.click();
+  await userEvent.keyboard("{Control>}{Alt>}2{/Alt}{/Control}");
+  splitContainer().style.maxWidth = "";
+  await expect
+    .element(page.getByRole("region", { name: "Pick a thread for this pane" }))
+    .toBeVisible();
+  await expect.element(composer).toHaveFocus();
+  splitContainer().style.maxWidth = "310px";
+  await vi.waitFor(() => expect(close.elements()).toHaveLength(2));
   await close.first().click();
   await vi.waitFor(() => expect(shownThreads()).toEqual([left.id, "chips-gone"]));
   await close.click();
   await vi.waitFor(() => expect(shownThreads()).toEqual([left.id]));
   await expect.element(page.getByText("Answer 0 for chips-left.")).toBeVisible();
 });
+
+it("split view: a shortcut acts once, on the pane it names, whichever pane has DOM focus", async () => {
+  const [a, b] = ["keys-a", "keys-b"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView([a, b], row("a", paneOf("a", a.id), paneOf("b", b.id)));
+  await expect.element(page.getByText("Answer 0 for keys-b.")).toBeVisible();
+  // Code can leave the caret in a pane without focusing that pane.
+  (pane("b").getByTestId("composer-editor").element() as HTMLElement).focus();
+
+  await userEvent.keyboard("{Control>}\\{/Control}");
+  const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
+  await expect.element(picker).toHaveFocus();
+  expect(shownThreads()).toEqual([a.id, null, b.id]);
+  expect(app.pathname()).toBe(pathOf(a));
+
+  await userEvent.keyboard("{Control>}{Alt>}3{/Alt}{/Control}to b");
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
+  await vi.waitFor(() =>
+    expect(paneElement("b").querySelector("[data-chat-header]")).not.toBeNull(),
+  );
+  await expect.element(pane("b").getByTestId("composer-editor")).toHaveFocus();
+  expect(readComposerDraftPrompt(refOf(b.id))).toBe("to b");
+  expect(readComposerDraftPrompt(refOf(a.id))).toBe("");
+
+  await userEvent.keyboard("{Control>}{Alt>}2{/Alt}{/Control}");
+  await expect.element(picker).toHaveFocus();
+  await userEvent.keyboard("{Control>}{Alt>}6{/Alt}{/Control}");
+  await expect.element(picker).toHaveFocus();
+  expect(app.pathname()).toBe(pathOf(b));
+
+  // The picker is what the user is in, so it closes and the agent beside it stays.
+  await userEvent.keyboard("{Control>}{Alt>}\\{/Alt}{/Control}");
+  await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, b.id]));
+  await expect.element(pane("b").getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("{Control>}{Alt>}\\{/Alt}{/Control}");
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(a)));
+  await vi.waitFor(() => expect(panes()).toHaveLength(0));
+});
+
+it("split view: shortcuts and the sidebar leave the panes alone on a draft, which shows none", async () => {
+  const [a, b] = ["draft-a", "draft-b"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView([a, b], sideBySide(a.id, b.id));
+  await expect.element(page.getByText("Answer 0 for draft-b.")).toBeVisible();
+  const before = storedLayout();
+  const draftId = DraftId.make("draft-beside-split");
+  const threadId = ThreadId.make("draft-beside-split");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, { threadId });
+  expect(threadShortcutContext(refOf(a.id)).splitViewOpen).toBe(true);
+  await app.router.navigate({ href: `/draft/${draftId}` });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+
+  expect(threadShortcutContext(refOf(threadId)).splitViewOpen).toBe(false);
+  await userEvent.keyboard("{Control>}\\{/Control}");
+  await userEvent.keyboard("{Control>}{Alt>}2{/Alt}{/Control}");
+  await userEvent.keyboard("{Control>}{Alt>}\\{/Alt}{/Control}");
+  expect(app.pathname()).toBe(`/draft/${draftId}`);
+  expect(storedLayout()).toEqual(before);
+
+  await sidebarRow(b).click({ button: "right" });
+  await expect.element(page.getByRole("menuitem", { name: "Rename…" })).toBeVisible();
+  expect(page.getByRole("menuitem", { name: "Open in split" }).query()).toBeNull();
+});
+
+const sidebarRow = (thread: FakeThread) =>
+  page.elementLocator(
+    document.querySelector(
+      `[role="button"][data-sidebar-row="${scopedThreadKey(refOf(thread.id))}"]`,
+    )!,
+  );
+
+it("split view: Open in split adds the thread beside the focused pane, or goes to the pane that has it", async () => {
+  const [a, b, c] = ["open-a", "open-b", "open-c"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView([a, b, c], {
+    root: paneOf("a", a.id),
+    focusedPaneId: "a",
+  });
+  await expect.element(page.getByText("Answer 0 for open-a.")).toBeVisible();
+  const openInSplit = async (thread: FakeThread) => {
+    await sidebarRow(thread).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Open in split" }).click();
+  };
+
+  await openInSplit(b);
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
+  await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, b.id]));
+  await expect.element(page.getByText("Answer 0 for open-a.")).toBeVisible();
+
+  await openInSplit(a);
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(a)));
+  expect(shownThreads()).toEqual([a.id, b.id]);
+
+  splitContainer().style.maxWidth = "700px";
+  await openInSplit(c);
+  await expect
+    .element(page.getByText("There isn't room for another pane.", { exact: false }))
+    .toBeVisible();
+  expect(app.pathname()).toBe(pathOf(a));
+  expect(shownThreads()).toEqual([a.id, b.id]);
+});
+
+it("split view: palette commands act on the panes and leave focus where they put it", async () => {
+  const [a, b] = ["palette-a", "palette-b"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView([a, b], sideBySide(a.id, b.id));
+  await expect.element(page.getByText("Answer 0 for palette-b.")).toBeVisible();
+  const palette = page.getByTestId("command-palette");
+  const run = async (name: string) => {
+    openCommandPalette();
+    await palette.getByRole("combobox").fill(name);
+    await palette
+      .getByRole("option", { name: new RegExp(`^${name}`) })
+      .first()
+      .click();
+    await expect.element(palette).not.toBeInTheDocument();
+  };
+
+  await run("Split down");
+  await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, null, b.id]));
+  const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
+  await expect.element(picker).toHaveFocus();
+
+  await run("Focus pane 3");
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
+  await expect.element(pane("right").getByTestId("composer-editor")).toHaveFocus();
+  await run("Focus pane 2");
+  await expect.element(picker).toHaveFocus();
+  await run("Close pane");
+  await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, b.id]));
+});
+
+it.each(["stays", "types elsewhere", "goes to another pane"] as const)(
+  "split view: a slow link's panel takes focus only if the user %s",
+  async (meanwhile) => {
+    const slug = meanwhile.replaceAll(" ", "-");
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const [left, third] = [`slow-left-${slug}`, `slow-third-${slug}`].map((name) =>
+      threadWithHistory(name, 1),
+    ) as [FakeThread, FakeThread];
+    const right = withAnswer(
+      threadWithHistory(`slow-right-${slug}`, 1),
+      `See [the commit](https://github.com/owner/repo/commit/${sha}).`,
+    );
+    const lookup = Promise.withResolvers<void>();
+    const asked = vi.fn();
+    using _preview = answerRpc(WS_METHODS.reviewGetDiffPreview, () => {
+      asked();
+      return Effect.promise(() => lookup.promise).pipe(
+        Effect.as({
+          cwd: "/workspace/render",
+          generatedAt: "2026-03-17T19:12:28.000Z",
+          sources: [
+            {
+              id: sha,
+              kind: "commit",
+              title: "Commit",
+              baseRef: null,
+              headRef: sha,
+              diff: "",
+              diffHash: "empty",
+              truncated: false,
+            },
+          ],
+        }),
+      );
+    });
+    // An open panel in the focused pane is where a stray request for panel focus would land.
+    useRightPanelStore.getState().open(refOf(left.id), "files");
+    await using app = await openSplitView(
+      [left, right, third],
+      row("left", paneOf("left", left.id), paneOf("right", right.id), paneOf("third", third.id)),
+      {
+        repositoryIdentity: {
+          canonicalKey: "github.com/owner/repo",
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: "https://github.com/owner/repo.git",
+          },
+          provider: SourceControlProviderKind.make("github"),
+          owner: "owner",
+          name: "repo",
+          displayName: "owner/repo",
+        },
+      },
+    );
+    await page.viewport(3600, 1000);
+    await pane("right").getByText("the commit").click();
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    const composer = (id: string) => pane(id).getByTestId("composer-editor");
+    if (meanwhile === "types elsewhere") {
+      await composer("left").click();
+      await userEvent.keyboard("half a ");
+    }
+    if (meanwhile === "goes to another pane") {
+      await userEvent.keyboard("{Control>}{Alt>}3{/Alt}{/Control}");
+      await expect.element(composer("third")).toHaveFocus();
+      // A commit's own lookup gives up here; a file or page opened in the browser does not.
+      act(() => useRightPanelStore.getState().openBrowser(refOf(right.id), "late"));
+    }
+    lookup.resolve();
+
+    await vi.waitFor(() =>
+      expect(
+        useRightPanelStore.getState().byThreadKey[scopedThreadKey(refOf(right.id))]?.isOpen,
+      ).toBe(true),
+    );
+    if (meanwhile === "stays") {
+      await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest('[data-workspace-area="panel"]')).not.toBeNull(),
+      );
+      return;
+    }
+    const kept = meanwhile === "types elsewhere" ? left : third;
+    await userEvent.keyboard("sentence");
+    expect(app.pathname()).toBe(pathOf(kept));
+    await vi.waitFor(() =>
+      expect(readComposerDraftPrompt(refOf(kept.id))).toBe(
+        kept === left ? "half a sentence" : "sentence",
+      ),
+    );
+  },
+);

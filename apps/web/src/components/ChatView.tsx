@@ -215,6 +215,7 @@ import { type LegendListRef } from "@legendapp/list/react";
 import { useWorkspaceRevision } from "../hooks/useWorkspaceRevision";
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { isShownInSplit } from "../splitViewStore";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
@@ -3332,6 +3333,7 @@ export default function ChatView(props: ChatViewProps) {
         activeElement?.getAttribute("data-testid") === "composer-editor" &&
         isInSideChatPane(activeElement) === embedded,
       draftThreadRoute: routeKind === "draft",
+      splitViewOpen: isShownInSplit(routeThreadRef),
       turnRunning: phase === "running" || phase === "connecting",
       composerEmpty: composerShortcutEmpty({
         editingQueuedMessage: queuedRunEdit.isEditing,

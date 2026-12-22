@@ -62,6 +62,15 @@ const layoutHasThread = (layout: SplitLayout, threadRef: ScopedThreadRef | null)
     (pane) => pane.threadRef !== null && threadKey(pane.threadRef) === threadKey(threadRef),
   );
 
+/**
+ * Whether a split shows `threadRef`. The layout outlives the split on screen: a draft, or a page
+ * without a thread, shows none.
+ */
+export function isShownInSplit(threadRef: ScopedThreadRef | null): boolean {
+  const state = useSplitViewStore.getState();
+  return selectSplitViewOpen(state) && layoutHasThread(state.layout!, threadRef);
+}
+
 function storeSplitLayout(layout: SplitLayout) {
   if (useSplitViewStore.getState().layout === layout) return;
   useSplitViewStore.setState({ layout, closing: null });
@@ -106,19 +115,6 @@ export function closeFocusedPaneAt(routeRef: ScopedThreadRef, target: ScopedThre
       useSplitViewStore.setState({ closing: null });
     }
   };
-}
-
-let pickerFocusPaneId: string | null = null;
-
-/** Has the thread picker of a pane about to mount take DOM focus, once. */
-export function focusPickerOnMount(paneId: string) {
-  pickerFocusPaneId = paneId;
-}
-
-export function takePickerFocus(paneId: string): boolean {
-  if (pickerFocusPaneId !== paneId) return false;
-  pickerFocusPaneId = null;
-  return true;
 }
 
 /**

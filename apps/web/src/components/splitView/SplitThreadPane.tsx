@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   isAtomCommandInterrupted,
@@ -7,10 +8,12 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { SplitDirection, SplitPane } from "@t3tools/client-runtime/state/split-layout";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -66,6 +69,43 @@ const CONTROL_SELECTOR = [
   '[role="switch"]',
   '[role="tab"]',
 ].join(",");
+
+/**
+ * Runs `listener` when the user opens `threadRef`'s panel. A slow link opens it late, which counts
+ * only while the user has not moved on from `pane`, or it would take the caret from where they type.
+ */
+function onPanelOpenedFromPane(
+  pane: HTMLElement,
+  threadRef: ScopedThreadRef,
+  router: AnyRouter,
+  listener: () => void,
+): () => void {
+  let movedOn = false;
+  const onInput = ({ target, type }: Event) => {
+    if (!(target instanceof Element)) return;
+    if (pane.contains(target)) {
+      // Code can move focus here too, so only a press or a key shows that the user is back.
+      if (type !== "focusin") movedOn = false;
+    } else if (target.closest("[data-workspace-area], [data-split-view-container]") !== null) {
+      // A menu or dialog the pane opened is outside it, but in neither of these.
+      movedOn = true;
+    }
+  };
+  const doc = pane.ownerDocument;
+  const inputs = ["pointerdown", "keydown", "focusin"] as const;
+  for (const input of inputs) doc.addEventListener(input, onInput, true);
+  const stopRoute = router.subscribe("onBeforeLoad", ({ pathChanged }) => {
+    if (pathChanged) movedOn = true;
+  });
+  const stopPanel = onRightPanelOpenedByUser(threadRef, () => {
+    if (!movedOn) listener();
+  });
+  return () => {
+    for (const input of inputs) doc.removeEventListener(input, onInput, true);
+    stopRoute();
+    stopPanel();
+  };
+}
 
 type FocusThread = (threadRef: ScopedThreadRef, enterComposer?: boolean) => void;
 
@@ -210,15 +250,19 @@ function EmbeddedThread({
   readonly threadRef: ScopedThreadRef;
   readonly onFocusThread: FocusThread;
 }) {
+  const router = useRouter();
+  const paneRef = useRef<HTMLDivElement>(null);
   const runShellCommand = useRunShellCommand(threadRef);
   const focusPane = useEffectEvent(() => onFocusThread(threadRef));
   const { environmentId, threadId } = threadRef;
   // Every link, chip and menu here opens the right panel through its store, and only the full chat draws it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the right panel store, whose callers do not know about panes
-  useEffect(
-    () => onRightPanelOpenedByUser({ environmentId, threadId }, () => focusPane()),
-    [environmentId, threadId],
-  );
+  useEffect(() => {
+    if (paneRef.current === null) return;
+    return onPanelOpenedFromPane(paneRef.current, { environmentId, threadId }, router, () =>
+      focusPane(),
+    );
+  }, [environmentId, router, threadId]);
   // The diff panel and the terminal drawer belong to the full chat, which focusing mounts.
   const panel: SideChatParentPanel = {
     hostRef: threadRef,
@@ -256,7 +300,9 @@ function EmbeddedThread({
   return (
     // The attribute is how the embedded chat knows the keyboard is meant for it.
     <div
+      ref={paneRef}
       data-side-chat-pane
+      data-unfocused-pane={scopedThreadKey(threadRef)}
       className="flex min-h-0 flex-1 flex-col contain-layout"
       onClick={onClick}
       onKeyUp={onKeyUp}

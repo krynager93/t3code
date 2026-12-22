@@ -36,6 +36,7 @@ import { SplitChipStrip } from "./SplitChipStrip";
 import { closePaneAndFollow, splitPaneOrExplain } from "./splitPaneActions";
 import type { WindowEdges } from "./SplitPaneHeader";
 import { SplitThreadPane } from "./SplitThreadPane";
+import { useSplitViewCommands } from "./useSplitViewCommands";
 
 type UpdateLayout = (update: (layout: SplitLayout) => SplitLayout) => void;
 
@@ -57,6 +58,7 @@ export function SplitView({
   readonly focusedView: ReactNode;
 }) {
   const layout = useSplitLayout(routeRef, known);
+  useSplitViewCommands(routeRef);
   return routeRef === null || layout === null ? (
     focusedView
   ) : (
@@ -224,7 +226,7 @@ function SplitBranchView({
             <div
               className="flex"
               style={{
-                flex: `${node.sizes[index]!} 1 0`,
+                flex: `${alone ? 1 : node.sizes[index]!} 1 0`,
                 minWidth: minimum.width,
                 minHeight: minimum.height,
               }}

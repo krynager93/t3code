@@ -10,15 +10,16 @@ import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/th
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { T } from "gt-react";
-import { useEffect, useId, useRef } from "react";
+import { useId } from "react";
 
-import { takePickerFocus } from "../../splitViewStore";
+import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { useProjects } from "../../state/entities";
 import { environmentThreadShells } from "../../state/threads";
 import { textDirection } from "../../textDirection";
 import { recentThreadList } from "../recentThreads/recentThreadVisits.logic";
 import { readThreadVisits } from "../recentThreads/recentThreadVisitsStore";
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
+import { splitPickerArea } from "./splitPaneActions";
 import { useSplitThreadStatus } from "./SplitThreadStatus";
 
 const PICKER_LIMIT = 8;
@@ -37,7 +38,6 @@ export function SplitPanePicker({
   readonly onPick: (threadRef: ScopedThreadRef) => void;
 }) {
   const headingId = useId();
-  const sectionRef = useRef<HTMLElement>(null);
   const projects = useProjects();
   const shown = new Set(shownThreads.map(scopedThreadKey));
   const threads = new Map(
@@ -52,20 +52,9 @@ export function SplitPanePicker({
     })),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus into the pane a split just added, after the chat it was split from takes focus for itself
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      if (!takePickerFocus(paneId)) return;
-      const section = sectionRef.current;
-      (section?.querySelector("button") ?? section)?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [paneId]);
-
   return (
     <section
-      ref={sectionRef}
-      tabIndex={-1}
+      {...workspaceAreaProps(splitPickerArea(paneId), 2)}
       aria-labelledby={headingId}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both p-3 outline-hidden"
     >
