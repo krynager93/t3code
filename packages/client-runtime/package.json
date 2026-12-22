@@ -616,6 +616,10 @@
       "types": "./src/state/usageMeter.ts",
       "default": "./src/state/usageMeter.ts"
     },
+    "./state/split-layout": {
+      "types": "./src/state/splitLayout.ts",
+      "default": "./src/state/splitLayout.ts"
+    },
     "./state/thread-subagents": {
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"
