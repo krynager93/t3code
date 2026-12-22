@@ -50,7 +50,7 @@ function spliced<T>(
   return copy;
 }
 
-function panesOf(node: SplitNode): ReadonlyArray<SplitPane> {
+export function panesOf(node: SplitNode): ReadonlyArray<SplitPane> {
   return node.kind === "pane" ? [node] : node.children.flatMap(panesOf);
 }
 
@@ -160,6 +160,26 @@ export function closePane(layout: SplitLayout, paneId: string): SplitLayout {
   });
   if (parentPath.length > 0) root = mapAt(root, parentPath.slice(0, -1), flatten);
   return { root, focusedPaneId };
+}
+
+/**
+ * The pane to focus once `paneId` closes: the one that takes its space, or else the nearest pane
+ * `canFocus` accepts.
+ */
+export function paneAfterClose(
+  layout: SplitLayout,
+  paneId: string,
+  canFocus: (pane: SplitPane) => boolean,
+): SplitPane | null {
+  const closed = closePane(focusPane(layout, paneId), paneId);
+  const panes = splitPanes(closed);
+  const absorber = panes.findIndex((pane) => pane.id === closed.focusedPaneId);
+  return (
+    panes
+      .map((pane, index) => ({ pane, distance: Math.abs(index - absorber) }))
+      .filter(({ pane }) => pane.id !== paneId && canFocus(pane))
+      .sort((left, right) => left.distance - right.distance)[0]?.pane ?? null
+  );
 }
 
 /** Gives the branch at `path` the measured `sizes` of its children, in any one unit. */

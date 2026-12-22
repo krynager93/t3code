@@ -1,0 +1,81 @@
+import type { SplitPane } from "@t3tools/client-runtime/state/split-layout";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+
+import { isElectron } from "../../env";
+import { cn } from "../../lib/utils";
+import { textDirection } from "../../textDirection";
+import { splitBarClassName, SplitPaneNumber } from "./SplitPaneHeader";
+import { usePaneThread } from "./usePaneThread";
+import { useSplitThreadStatus } from "./SplitThreadStatus";
+
+export interface NumberedPane {
+  readonly pane: SplitPane;
+  readonly number: number;
+}
+
+/** Stands in for the panes that a window too small for the layout leaves out. */
+export function SplitChipStrip({
+  panes,
+  onFocusThread,
+}: {
+  readonly panes: ReadonlyArray<NumberedPane>;
+  readonly onFocusThread: (threadRef: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  return (
+    <nav
+      aria-label={gt`Other panes`}
+      className={cn(splitBarClassName({ top: true, left: true, right: true }), "overflow-x-auto")}
+    >
+      {panes.map(({ pane, number }) => (
+        <SplitChip key={pane.id} pane={pane} number={number} onFocusThread={onFocusThread} />
+      ))}
+      {isElectron ? <div className="drag-region h-full min-w-4 flex-1" /> : null}
+    </nav>
+  );
+}
+
+function SplitChip({
+  pane: { threadRef },
+  number,
+  onFocusThread,
+}: NumberedPane & { readonly onFocusThread: (threadRef: ScopedThreadRef) => void }) {
+  const gt = useGT();
+  const { thread, gone } = usePaneThread(threadRef);
+  const status = useSplitThreadStatus(thread);
+  const title =
+    thread?.title ??
+    (threadRef === null
+      ? gt`Empty pane`
+      : gone
+        ? gt`This thread is no longer there.`
+        : gt`Loading the thread…`);
+  const className = cn(
+    "flex h-8 min-w-28 max-w-60 items-center gap-1.5 rounded-md px-1.5 text-xs",
+    status.needsUser ? "ring-2 ring-inset ring-warning" : "ring-1 ring-inset ring-border",
+  );
+  const content = (
+    <>
+      <SplitPaneNumber number={number} focused={false} />
+      <span className="min-w-0 truncate" dir={textDirection(title)}>
+        {title}
+      </span>
+      {status.label === null ? null : <span className="flex shrink-0">{status.label}</span>}
+    </>
+  );
+  return threadRef === null || gone ? (
+    <span className={cn(className, "text-muted-foreground")}>{content}</span>
+  ) : (
+    <button
+      type="button"
+      className={cn(
+        className,
+        "hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+      )}
+      onClick={() => onFocusThread(threadRef)}
+    >
+      {content}
+    </button>
+  );
+}

@@ -4,7 +4,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import type { SplitLayout, SplitNode } from "@t3tools/client-runtime/state/split-layout";
+import {
+  splitPanes,
+  type SplitLayout,
+  type SplitNode,
+} from "@t3tools/client-runtime/state/split-layout";
 import {
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -27,6 +31,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import type { useGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -50,6 +55,7 @@ import {
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
+import { splitPaneOrExplain } from "~/components/splitView/splitPaneActions";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import {
@@ -57,7 +63,7 @@ import {
   SPLIT_LAYOUT_STORAGE_KEY,
   useSplitViewStore,
 } from "~/splitViewStore";
-import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
+import { closeThreadPopout, openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -1486,6 +1492,8 @@ const sideBySide = (
 
 const pane = (id: string) => page.getByTestId(`split-pane-${id}`);
 const paneElement = (id: string) => pane(id).element();
+const paneStatus = (id: string) => pane(id).getByTestId("split-pane-status");
+const closeButton = (id: string) => pane(id).getByRole("button", { name: "Close pane" });
 const panes = () => document.querySelectorAll('[data-testid^="split-pane-"]');
 const storedLayout = (): SplitLayout =>
   JSON.parse(sessionStorage.getItem(SPLIT_LAYOUT_STORAGE_KEY) ?? "null") as SplitLayout;
@@ -1503,7 +1511,7 @@ async function openSplitView(
   await using stack = new AsyncDisposableStack();
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   stack.defer(async () => {
-    useSplitViewStore.setState({ layout: null });
+    useSplitViewStore.setState({ layout: null, closingPaneId: null });
     useRightPanelStore.setState(useRightPanelStore.getInitialState());
     sessionStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
     localStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
@@ -1647,6 +1655,9 @@ it("split view: answers an unfocused pane's approval on the first click without 
     acceptCommands: true,
   });
   await expect.element(page.getByText("Answer 0 for approve-left.")).toBeVisible();
+  await expect.element(paneStatus("right")).toHaveTextContent("Approval");
+  expect(paneElement("right").querySelector(".ring-warning")).not.toBeNull();
+  expect(paneElement("left").querySelector(".ring-warning")).toBeNull();
 
   await pane("right").getByRole("button", { name: "Approve", exact: true }).click();
 
@@ -1722,6 +1733,181 @@ it("split view: shows a pane whose thread is gone as gone", async () => {
   await using _app = await openSplitView([left], sideBySide(left.id, "gone-right"));
   await expect.element(page.getByText("Answer 0 for gone-left.")).toBeVisible();
   await expect.element(pane("right").getByText("This thread is no longer there.")).toBeVisible();
+  await closeButton("right").click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(0));
+  await expect.element(page.getByText("Answer 0 for gone-left.")).toBeVisible();
+});
+
+const row = (focusedPaneId: string, ...children: ReadonlyArray<SplitNode>): SplitLayout => ({
+  root: { kind: "split", direction: "row", sizes: children.map(() => 1), children },
+  focusedPaneId,
+});
+const emptyPane = (id: string): SplitNode => ({ kind: "pane", id, threadRef: null });
+const shownThreads = () =>
+  splitPanes(storedLayout()).map((shown) => shown.threadRef?.threadId ?? null);
+
+it("split view: closing the focused pane moves to the one that took its space, down to the single view", async () => {
+  const [a, b, c] = ["close-a", "close-b", "close-c"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView(
+    [b, a, c],
+    row("b", paneOf("a", a.id), paneOf("b", b.id), paneOf("c", c.id)),
+  );
+  await expect.element(page.getByText("Answer 0 for close-b.")).toBeVisible();
+
+  await closeButton("b").click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(a)));
+  await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, c.id]));
+  await expect.element(pane("a").getByText("Answer 0 for close-a.")).toBeVisible();
+  await expect.element(pane("c").getByText("Answer 0 for close-c.")).toBeVisible();
+
+  await closeButton("a").click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(c)));
+  await vi.waitFor(() => expect(panes()).toHaveLength(0));
+  await expect.element(page.getByText("Answer 0 for close-c.")).toBeVisible();
+  expect(shownThreads()).toEqual([c.id]);
+});
+
+it("split view: closing the focused pane passes over empty panes, and keeps the last thread", async () => {
+  const [a, b] = ["pass-a", "pass-b"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView(
+    [a, b],
+    row("a", paneOf("a", a.id), emptyPane("empty"), paneOf("b", b.id)),
+  );
+  await expect.element(page.getByText("Answer 0 for pass-a.")).toBeVisible();
+  await closeButton("a").click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
+  await vi.waitFor(() => expect(shownThreads()).toEqual([null, b.id]));
+
+  await closeButton("b").click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(0));
+  expect(app.pathname()).toBe(pathOf(b));
+  await expect.element(page.getByText("Answer 0 for pass-b.")).toBeVisible();
+});
+
+it("split view: splitting adds a pane that offers other recent threads, and picking one opens it there", async () => {
+  const [left, other] = ["pick-left", "pick-other"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  const archived: FakeThread = { ...threadWithHistory("pick-archived", 1), archived: true };
+  const hidden = { ...threadWithHistory("pick-hidden", 1), tags: ["private"] };
+  await using app = await openSplitView(
+    [left, other, archived, hidden],
+    { root: paneOf("left", left.id), focusedPaneId: "left" },
+    { settings: { hiddenThreadTags: ["private"], hideTaggedThreads: true } },
+  );
+  await expect.element(page.getByText("Answer 0 for pick-left.")).toBeVisible();
+  expect(panes()).toHaveLength(0);
+
+  splitPaneOrExplain({
+    routeRef: refOf(left.id),
+    direction: "row",
+    gt: ((strings: TemplateStringsArray) => strings[0]) as unknown as ReturnType<typeof useGT>,
+  });
+  const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
+  const choice = picker.getByRole("button");
+  await expect.element(choice).toHaveFocus();
+  await expect.element(choice.getByText(other.title)).toBeVisible();
+  expect(app.pathname()).toBe(pathOf(left));
+
+  await choice.click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(other)));
+  await vi.waitFor(() => expect(shownThreads()).toEqual([left.id, other.id]));
+  await expect.element(page.getByText("Answer 0 for pick-other.")).toBeVisible();
+  await expect.element(page.getByText("Answer 0 for pick-left.")).toBeVisible();
+});
+
+it("split view: explains why it will not split at six panes or without room", async () => {
+  const threads = ["a", "b", "c", "d", "e", "f"].map((name) => threadWithHistory(`cap-${name}`, 1));
+  const [a, b, c, d, e, f] = threads.map((thread) => paneOf(thread.id, thread.id)) as [
+    SplitNode,
+    SplitNode,
+    SplitNode,
+    SplitNode,
+    SplitNode,
+    SplitNode,
+  ];
+  const column = (...children: ReadonlyArray<SplitNode>): SplitNode => ({
+    kind: "split",
+    direction: "column",
+    sizes: children.map(() => 1),
+    children,
+  });
+  await using _app = await openSplitView(
+    threads,
+    row("cap-a", column(a, b), column(c, d), column(e, f)),
+  );
+  await expect.element(page.getByText("Answer 0 for cap-a.")).toBeVisible();
+  await pane("cap-a").getByRole("button", { name: "Split down" }).click();
+  await expect
+    .element(page.getByText("Six panes is the limit. Close one to open another."))
+    .toBeVisible();
+  expect(panes()).toHaveLength(6);
+
+  await closeButton("cap-f").click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(5));
+  splitContainer().style.maxHeight = "500px";
+  await pane("cap-a").getByRole("button", { name: "Split down" }).click();
+  await expect
+    .element(
+      page.getByText("There isn't room for another pane. Make the window bigger or close a pane."),
+    )
+    .toBeVisible();
+  expect(panes()).toHaveLength(5);
+});
+
+const splitContainer = () => document.querySelector<HTMLElement>("[data-split-view-container]")!;
+
+it("split view: a window too small for the panes shows the focused one and chips, and restores them all", async () => {
+  const left = threadWithHistory("narrow-left", 1);
+  const right = withPendingApproval(threadWithHistory("narrow-right", 1));
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  await expect.element(page.getByText("Answer 0 for narrow-right.")).toBeVisible();
+  const composer = paneElement("left").querySelector('[data-testid="composer-editor"]');
+  const before = storedLayout();
+
+  splitContainer().style.maxWidth = "500px";
+  const chips = page.getByRole("navigation", { name: "Other panes" });
+  const chip = chips.getByRole("button", { name: /^Thread narrow-right/ });
+  await expect.element(chip.getByText("Approval")).toBeVisible();
+  await vi.waitFor(() => expect(panes()).toHaveLength(1));
+  expect(paneElement("left").querySelector('[data-testid="composer-editor"]')).toBe(composer);
+
+  splitContainer().style.maxWidth = "";
+  await expect.element(page.getByText("Answer 0 for narrow-right.")).toBeVisible();
+  expect(chips.query()).toBeNull();
+  expect(paneElement("left").querySelector('[data-testid="composer-editor"]')).toBe(composer);
+  expect(storedLayout()).toEqual(before);
+
+  splitContainer().style.maxWidth = "500px";
+  await chip.click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  await expect.element(pane("right").getByText("Answer 0 for narrow-right.")).toBeVisible();
+});
+
+it("split view: keeps the panes while the focused thread is in its own window", async () => {
+  const [left, right] = ["popped-left", "popped-right"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread];
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  await expect.element(page.getByText("Answer 0 for popped-right.")).toBeVisible();
+
+  expect(await openThreadPopout(refOf(left.id), () => import("./threadPopoutChat"))).toBe(true);
+  using _popout = { [Symbol.dispose]: () => closeThreadPopout(refOf(left.id)) };
+  await expect.element(pane("left").getByText("This thread is in its own window")).toBeVisible();
+  await expect.element(pane("left").getByText(left.title)).toBeVisible();
+  await expect.element(pane("right").getByText("Answer 0 for popped-right.")).toBeVisible();
+
+  await closeButton("left").click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  await vi.waitFor(() => expect(panes()).toHaveLength(0));
 });
 
 it("split view: keeps this window's layout when another window stores its own", async () => {
@@ -1801,8 +1987,9 @@ it("split view: a file link in an unfocused pane focuses it with the file open",
   await link.click();
 
   await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  // The pane is too narrow for the panel beside its chat, so the panel opens over it.
   await expect
-    .element(pane("right").getByRole("button", { name: "Sidebar.tsx", exact: true }))
+    .element(page.getByRole("dialog").getByRole("button", { name: "Sidebar.tsx", exact: true }))
     .toBeVisible();
 });
 

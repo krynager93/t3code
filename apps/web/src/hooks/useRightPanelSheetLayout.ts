@@ -1,7 +1,10 @@
-import { useSyncExternalStore } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
+
+/** True in a split pane too narrow for the panel beside its chat, however wide the window is. */
+export const NarrowPaneContext = createContext(false);
 
 // Element fullscreen grows the viewport to the screen. Switching layout then would remount
 // the panel, and removing the fullscreen element (e.g. a video) makes the browser exit fullscreen.
@@ -21,6 +24,7 @@ function getServerSnapshot() {
 
 export function useRightPanelSheetLayout(): boolean {
   const view = useOwnerWindow();
+  const narrowPane = use(NarrowPaneContext);
   const subscribe = (callback: () => void) => {
     const mql = view.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
     mql.addEventListener("change", callback);
@@ -30,5 +34,10 @@ export function useRightPanelSheetLayout(): boolean {
       view.document.removeEventListener("fullscreenchange", callback);
     };
   };
-  return useSyncExternalStore(subscribe, () => readSheetLayout(view), getServerSnapshot);
+  const narrowWindow = useSyncExternalStore(
+    subscribe,
+    () => readSheetLayout(view),
+    getServerSnapshot,
+  );
+  return narrowWindow || narrowPane;
 }

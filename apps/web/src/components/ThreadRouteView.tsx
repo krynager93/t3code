@@ -23,7 +23,6 @@ import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
-import { selectSplitViewOpen, useSplitViewStore } from "../splitViewStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
@@ -106,7 +105,6 @@ export function ThreadRouteView({
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
   // One view per thread: its own window has the chat, so this one offers the way back.
   const poppedOut = useThreadPopout(serverThreadRef) !== undefined;
-  const splitViewOpen = useSplitViewStore(selectSplitViewOpen);
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
   const environmentUnreachable = useAtomValue(
     environmentUnreachableAtom(serverThreadRef?.environmentId ?? null),
@@ -200,6 +198,8 @@ export function ThreadRouteView({
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
+  // The thread the split's focused pane shows, once it is known that the route stays on it.
+  let splitRef: ScopedThreadRef | null = null;
   if (target.kind === "draft") {
     if (
       draftSession &&
@@ -254,10 +254,12 @@ export function ThreadRouteView({
     }
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
+    splitRef = serverThreadRef;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (loadFailure !== null) {
     view = <ThreadLoadFailedState error={loadFailure} />;
+    splitRef = serverThreadRef;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
@@ -268,8 +270,9 @@ export function ThreadRouteView({
         <PoppedOutThreadState threadRef={target.threadRef} />
       </>
     );
+    splitRef = serverThreadRef;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
-    const chat = (
+    view = (
       <ChatView
         key={nextHandoffKey?.key}
         environmentId={target.threadRef.environmentId}
@@ -277,16 +280,21 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
-    view = splitViewOpen ? <SplitView routeRef={target.threadRef} focusedView={chat} /> : chat;
+    splitRef = serverThreadRef;
+  } else if (renderState === "loading") {
+    splitRef = serverThreadRef;
   }
 
   return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
+      data-split-view-container
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          <SplitView routeRef={splitRef} focusedView={view} />
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

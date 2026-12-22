@@ -243,6 +243,7 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  readonly archived?: true;
   readonly id: ThreadId;
   readonly title: string;
   readonly tags?: OrchestrationV2ThreadShell["tags"];
@@ -292,6 +293,7 @@ const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSub
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const pendingRequest = thread.runtimeRequests?.find((request) => request.status === "pending");
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -321,7 +323,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: pendingRequest
+      ? { id: pendingRequest.id, kind: pendingRequest.kind, createdAt: pendingRequest.createdAt }
+      : null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
@@ -329,7 +333,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     visibleItemCount: thread.items.length,
     createdAt: AT,
     updatedAt: AT,
-    archivedAt: null,
+    archivedAt: thread.archived ? AT : null,
     settledOverride: thread.olderSettled ? "settled" : null,
     settledAt: thread.olderSettled ? AT : null,
     lastVisitedAt: AT,

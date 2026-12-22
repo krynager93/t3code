@@ -1,16 +1,19 @@
-import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { SplitPane } from "@t3tools/client-runtime/state/split-layout";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { SplitDirection, SplitPane } from "@t3tools/client-runtime/state/split-layout";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -18,14 +21,16 @@ import {
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useDiffPanelStore } from "../../diffPanelStore";
+import { NarrowPaneContext } from "../../hooks/useRightPanelSheetLayout";
+import { observeResize } from "../../lib/observeResize";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { focusTerminalOnNavigation } from "../../lib/terminalFocus";
+import { cn } from "../../lib/utils";
+import { RIGHT_PANEL_SHEET_MAX_WIDTH } from "../../rightPanelLayout";
 import { onRightPanelOpenedByUser, useRightPanelStore } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
-import { useEnvironmentShellHasSnapshot, useEnvironmentShellStatus } from "../../state/shell";
-import { environmentThreadShells } from "../../state/threads";
+import { useEnvironmentShellStatus } from "../../state/shell";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
-import { textDirection } from "../../textDirection";
 import { useThreadPopout } from "../../threadPopoutStore";
 import { isThreadRouteSnapshotAuthoritative } from "../../threadRoutes";
 import ChatView from "../ChatView";
@@ -34,6 +39,10 @@ import { useOpenThreadFamily } from "../ThreadRouteView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { toastManager } from "../ui/toast";
+import { SplitPaneHeader, type WindowEdges } from "./SplitPaneHeader";
+import { SplitPanePicker } from "./SplitPanePicker";
+import { useSplitThreadStatus } from "./SplitThreadStatus";
+import { usePaneThread } from "./usePaneThread";
 
 const COMPOSER_EDITOR_SELECTOR = '[data-workspace-area="composer"] [contenteditable="true"]';
 const CONTROL_SELECTOR = [
@@ -62,69 +71,143 @@ const CONTROL_SELECTOR = [
 
 type FocusThread = (threadRef: ScopedThreadRef, enterComposer?: boolean) => void;
 
-/** `focusedView` is the full chat for the focused pane, and null for every other pane. */
 export function SplitThreadPane({
   pane,
+  number,
+  edges,
+  focused,
   focusedView,
+  shownThreads,
   onFocusThread,
+  onPickThread,
+  onSplit,
+  onClose,
 }: {
   readonly pane: SplitPane;
+  readonly number: number;
+  readonly edges: WindowEdges;
+  readonly focused: boolean;
+  /** The route's own view, which the focused pane shows; null while its thread loads. */
   readonly focusedView: ReactNode;
+  readonly shownThreads: ReadonlyArray<ScopedThreadRef>;
   readonly onFocusThread: FocusThread;
+  readonly onPickThread: (threadRef: ScopedThreadRef) => void;
+  readonly onSplit: (direction: SplitDirection) => void;
+  readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const { threadRef } = pane;
+  const { thread, gone } = usePaneThread(threadRef);
+  const status = useSplitThreadStatus(thread);
+  const poppedOut = useThreadPopout(threadRef) !== undefined;
+  // The full chat has the title in its own header, with the menu to rename it.
+  const chatShowsTitle = focused && !poppedOut;
+  return (
+    <section
+      aria-label={gt`Pane ${{ number }}`}
+      data-testid={`split-pane-${pane.id}`}
+      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+    >
+      <SplitPaneHeader
+        number={number}
+        title={chatShowsTitle ? null : (thread?.title ?? null)}
+        status={status.label}
+        focused={focused}
+        edges={edges}
+        onFocus={() => {
+          if (threadRef !== null) onFocusThread(threadRef);
+        }}
+        onSplit={onSplit}
+        onClose={onClose}
+      />
+      {threadRef === null ? (
+        <SplitPanePicker paneId={pane.id} shownThreads={shownThreads} onPick={onPickThread} />
+      ) : poppedOut && thread !== null ? (
+        <PoppedOutThreadState threadRef={threadRef} />
+      ) : focused ? (
+        <FocusedPaneBody>{focusedView ?? <PaneNotice gone={false} />}</FocusedPaneBody>
+      ) : (
+        <UnfocusedThreadPane
+          key={threadKey(threadRef)}
+          threadRef={threadRef}
+          thread={thread}
+          gone={gone}
+          onFocusThread={onFocusThread}
+        />
+      )}
+      {focused || status.needsUser ? (
+        <div
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 z-50 ring-inset",
+            status.needsUser ? "ring-2 ring-warning" : "ring-1 ring-primary/70",
+          )}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function PaneNotice({ gone }: { readonly gone: boolean }) {
+  const gt = useGT();
+  return (
+    <p className="p-3 text-xs text-muted-foreground" role="status">
+      {gone ? gt`This thread is no longer there.` : gt`Loading the thread…`}
+    </p>
+  );
+}
+
+/** Lays the full chat out for its pane instead of the window. */
+function FocusedPaneBody({ children }: { readonly children: ReactNode }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the pane's width with ResizeObserver, since no media query sees it
+  useLayoutEffect(() => {
+    if (bodyRef.current === null) return;
+    return observeResize(bodyRef.current, ([entry]) => {
+      // Fullscreen stretches the pane, and moving the panel then would end the fullscreen.
+      if (entry === undefined || entry.target.ownerDocument.fullscreenElement) return;
+      setNarrow(entry.contentRect.width <= RIGHT_PANEL_SHEET_MAX_WIDTH);
+    });
+  }, []);
   return (
     <div
-      data-testid={`split-pane-${pane.id}`}
-      // Layout containment keeps the chat's fixed title bar controls inside its own pane.
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background contain-layout"
+      ref={bodyRef}
+      // The pane's bar already clears the window's own controls, so the chat's header does not.
+      // Layout containment keeps the chat's fixed title bar controls inside this box.
+      className="flex min-h-0 flex-1 flex-col contain-layout [--workspace-controls-right:0.75rem] [--workspace-controls-top:0px] [--workspace-native-controls-inset:0px] [--workspace-titlebar-content-left:var(--workspace-gutter-start)] [--workspace-topbar-height:2.25rem]"
     >
-      {focusedView ??
-        (pane.threadRef === null ? null : (
-          <UnfocusedThreadPane
-            key={threadKey(pane.threadRef)}
-            threadRef={pane.threadRef}
-            onFocusThread={onFocusThread}
-          />
-        ))}
+      <NarrowPaneContext value={narrow}>{children}</NarrowPaneContext>
     </div>
   );
 }
 
 function UnfocusedThreadPane({
   threadRef,
+  thread,
+  gone,
   onFocusThread,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly thread: EnvironmentThreadShell | null;
+  readonly gone: boolean;
   readonly onFocusThread: FocusThread;
 }) {
-  const gt = useGT();
   const shell = useQuietThreadShell(threadRef);
-  const hidden = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom).has(
-    threadKey(threadRef),
-  );
-  const snapshotLoaded = useEnvironmentShellHasSnapshot(threadRef.environmentId);
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
-  const poppedOut = useThreadPopout(threadRef) !== undefined;
   useOpenThreadFamily(threadRef, isThreadRouteSnapshotAuthoritative(shellStatus) && shell === null);
-
-  if (hidden || shell === null || shell.deletedAt !== null) {
-    return (
-      <p className="p-3 text-xs text-muted-foreground" role="status">
-        {hidden || snapshotLoaded ? gt`This thread is no longer there.` : gt`Loading the thread…`}
-      </p>
-    );
-  }
-  if (poppedOut) return <PoppedOutThreadState threadRef={threadRef} />;
-  return <EmbeddedThread threadRef={threadRef} title={shell.title} onFocusThread={onFocusThread} />;
+  return thread === null ? (
+    <PaneNotice gone={gone} />
+  ) : (
+    <EmbeddedThread threadRef={threadRef} onFocusThread={onFocusThread} />
+  );
 }
 
 function EmbeddedThread({
   threadRef,
-  title,
   onFocusThread,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly title: string;
   readonly onFocusThread: FocusThread;
 }) {
   const runShellCommand = useRunShellCommand(threadRef);
@@ -171,35 +254,24 @@ function EmbeddedThread({
     }
   };
   return (
-    <>
-      <button
-        type="button"
-        className="flex h-9 shrink-0 items-center border-b border-border px-3 text-left text-xs font-medium"
-        onClick={() => onFocusThread(threadRef)}
-      >
-        <span className="min-w-0 truncate" dir={textDirection(title)}>
-          {title}
-        </span>
-      </button>
-      {/* The attribute is how the embedded chat knows the keyboard is meant for it. */}
-      <div
-        data-side-chat-pane
-        className="flex min-h-0 flex-1 flex-col"
-        onClick={onClick}
-        onKeyUp={onKeyUp}
-      >
-        <BackgroundThreadContext value>
-          <ComposerHandleContext value={null}>
-            <ChatView
-              environmentId={threadRef.environmentId}
-              threadId={threadRef.threadId}
-              routeKind="server"
-              embedded={panel}
-            />
-          </ComposerHandleContext>
-        </BackgroundThreadContext>
-      </div>
-    </>
+    // The attribute is how the embedded chat knows the keyboard is meant for it.
+    <div
+      data-side-chat-pane
+      className="flex min-h-0 flex-1 flex-col contain-layout"
+      onClick={onClick}
+      onKeyUp={onKeyUp}
+    >
+      <BackgroundThreadContext value>
+        <ComposerHandleContext value={null}>
+          <ChatView
+            environmentId={threadRef.environmentId}
+            threadId={threadRef.threadId}
+            routeKind="server"
+            embedded={panel}
+          />
+        </ComposerHandleContext>
+      </BackgroundThreadContext>
+    </div>
   );
 }
 

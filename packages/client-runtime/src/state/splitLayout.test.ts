@@ -10,6 +10,7 @@ import {
   MAX_SPLIT_PANES,
   minimumSizeFraction,
   minimumSplitSize,
+  paneAfterClose,
   reconcileSplitLayout,
   resizeSplit,
   singlePaneLayout,
@@ -125,6 +126,30 @@ describe("closePane", () => {
   it("returns the input when it is the only pane", () => {
     const only = singlePaneLayout(ref("a"), "a");
     expect(closePane(only, "a")).toBe(only);
+  });
+});
+
+describe("paneAfterClose", () => {
+  const four = layout(
+    branch(
+      "row",
+      [0.25, 0.25, 0.5],
+      pane("a"),
+      pane("b"),
+      branch("column", [0.5, 0.5], pane("c"), pane("d")),
+    ),
+    "a",
+  );
+  it.each([
+    { close: "b", focusable: ["a", "c", "d"], next: "a" },
+    { close: "a", focusable: ["b", "c", "d"], next: "b" },
+    { close: "a", focusable: ["c", "d"], next: "c" },
+    { close: "b", focusable: ["d"], next: "d" },
+    { close: "d", focusable: ["d"], next: undefined },
+  ])("closing $close with $focusable to choose from gives $next", ({ close, focusable, next }) => {
+    expect(paneAfterClose(four, close, (candidate) => focusable.includes(candidate.id))?.id).toBe(
+      next,
+    );
   });
 });
 
