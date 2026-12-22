@@ -80,6 +80,7 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  updateServedThread,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
@@ -1657,9 +1658,10 @@ it("split view: shows each stored pane's thread, and follows the route between p
   expect(panes()).toHaveLength(2);
 });
 
-it("split view: answers an unfocused pane's approval on the first click without moving focus", async () => {
+it("split view: answers an unfocused pane's approval on the first click, and later keys stay in the focused thread", async () => {
   const left = threadWithHistory("approve-left", 1);
-  const right = withPendingApproval(threadWithHistory("approve-right", 1));
+  const answered = threadWithHistory("approve-right", 1);
+  const right = withPendingApproval(answered);
   await using app = await openSplitView([left, right], sideBySide(left.id, right.id), {
     acceptCommands: true,
   });
@@ -1668,14 +1670,43 @@ it("split view: answers an unfocused pane's approval on the first click without 
   expect(paneElement("right").querySelector(".ring-warning")).not.toBeNull();
   expect(paneElement("left").querySelector(".ring-warning")).toBeNull();
 
-  await pane("right").getByRole("button", { name: "Approve", exact: true }).click();
+  await pane("left").getByTestId("composer-editor").click();
+  await userEvent.keyboard("half a ");
+
+  const approve = pane("right").getByRole("button", { name: "Approve", exact: true });
+  await approve.click();
 
   await vi.waitFor(() =>
     expect(
       dispatchedCommands().filter((command) => command.type === "runtime-request.respond"),
     ).toEqual([expect.objectContaining({ threadId: right.id, decision: "accept" })]),
   );
+  updateServedThread(answered);
+  await expect.element(approve).not.toBeInTheDocument();
+  await expect.element(pane("left").getByTestId("composer-editor")).toHaveFocus();
+
+  await userEvent.keyboard("sentence{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toEqual([
+      expect.objectContaining({ threadId: left.id, text: "half a sentence" }),
+    ]),
+  );
+  expect(readComposerDraftPrompt(refOf(right.id))).toBe("");
   expect(app.pathname()).toBe(pathOf(left));
+});
+
+it("split view: typing where code left the caret focuses that pane without losing a key", async () => {
+  const left = threadWithHistory("caret-left", 1);
+  const right = threadWithHistory("caret-right", 1);
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  await expect.element(page.getByText(`Answer 0 for ${right.id}.`)).toBeVisible();
+  (pane("right").getByTestId("composer-editor").element() as HTMLElement).focus();
+
+  await userEvent.keyboard("to the right");
+
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  await vi.waitFor(() => expect(readComposerDraftPrompt(refOf(right.id))).toBe("to the right"));
+  expect(readComposerDraftPrompt(refOf(left.id))).toBe("");
 });
 
 it.each(["click", "tab"] as const)(

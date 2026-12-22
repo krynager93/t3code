@@ -327,6 +327,8 @@ export function createWorkspaceFocusController(doc: Document) {
     // A side chat reuses the main chat's area names and control labels, so focus stays in its chat.
     const pane = lost.closest("[data-side-chat-pane]");
     const inSameChat = (element: Element) => element.closest("[data-side-chat-pane]") === pane;
+    // Read now, as a removed control loses its ancestors before the next frame.
+    const inUnfocusedPane = lost.closest("[data-unfocused-pane]") !== null;
     const label = lost.getAttribute("aria-label");
     // Removal fires focusout while the row is still laid out, so its list and place are known.
     const list = scrollingAncestors(lost)[0];
@@ -346,6 +348,11 @@ export function createWorkspaceFocusController(doc: Document) {
         (isWorkspaceElementVisible(lost) && !lost.matches(":disabled"))
       )
         return;
+      // Answering in a pane does not focus it, so the next keys belong to the focused thread.
+      if (inUnfocusedPane) {
+        focus("content");
+        return;
+      }
       const remounted = Array.from(doc.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
         (element) =>
           inSameChat(element) &&

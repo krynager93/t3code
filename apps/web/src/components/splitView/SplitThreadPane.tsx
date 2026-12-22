@@ -15,6 +15,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -303,6 +304,14 @@ function EmbeddedThread({
     if (control === null) onFocusThread(threadRef);
     else if (control.matches(COMPOSER_EDITOR_SELECTOR)) onFocusThread(threadRef, true);
   };
+  // Text has to go to the pane marked focused, however the caret got here. Swapping chats would
+  // cut an IME composition short, so that waits for its end.
+  const onInput = ({ nativeEvent, target }: FormEvent<HTMLElement>) => {
+    if (nativeEvent instanceof InputEvent && nativeEvent.isComposing) return;
+    if (target instanceof Element && target.matches(COMPOSER_EDITOR_SELECTOR)) {
+      onFocusThread(threadRef, true);
+    }
+  };
   // The key that moved focus into the composer is released there. Focus that code moves is not
   // the user entering the pane.
   const onKeyUp = (event: KeyboardEvent<HTMLElement>) => {
@@ -320,6 +329,8 @@ function EmbeddedThread({
       className="flex min-h-0 flex-1 flex-col contain-layout"
       {...ownInput}
       onClick={onClick}
+      onInput={onInput}
+      onCompositionEnd={onInput}
       onKeyUp={onKeyUp}
     >
       <BackgroundThreadContext value>

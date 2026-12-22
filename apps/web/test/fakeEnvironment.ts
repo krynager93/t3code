@@ -677,6 +677,21 @@ export function installFakeEnvironment(
   };
 }
 
+/** Replaces the served thread of the same id and streams it to the app. */
+export function updateServedThread(thread: FakeThread): void {
+  threads = threads.map((candidate) => (candidate.id === thread.id ? thread : candidate));
+  publishSnapshots();
+  const subscriber = threadSubscribers.get(thread.id);
+  if (!subscriber) throw new Error(`No subscription to ${thread.id}`);
+  Effect.runSync(
+    Queue.offer(subscriber, {
+      kind: "snapshot",
+      snapshotSequence: sequence,
+      projection: projectionOf(thread),
+    }),
+  );
+}
+
 /** Answers the oldest unanswered command with the server's rejection. */
 export async function rejectPendingCommand(message: string): Promise<void> {
   const pending = pendingDispatches.shift();
