@@ -1,10 +1,12 @@
 import type { SplitPane } from "@t3tools/client-runtime/state/split-layout";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
+import { XIcon } from "lucide-react";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
 import { textDirection } from "../../textDirection";
+import { Button } from "../ui/button";
 import { splitBarClassName, SplitPaneNumber } from "./SplitPaneHeader";
 import { usePaneThread } from "./usePaneThread";
 import { useSplitThreadStatus } from "./SplitThreadStatus";
@@ -18,8 +20,10 @@ export interface NumberedPane {
 export function SplitChipStrip({
   panes,
   onFocusThread,
+  onClosePane,
 }: {
   readonly panes: ReadonlyArray<NumberedPane>;
+  readonly onClosePane: (paneId: string) => void;
   readonly onFocusThread: (threadRef: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
@@ -29,7 +33,13 @@ export function SplitChipStrip({
       className={cn(splitBarClassName({ top: true, left: true, right: true }), "overflow-x-auto")}
     >
       {panes.map(({ pane, number }) => (
-        <SplitChip key={pane.id} pane={pane} number={number} onFocusThread={onFocusThread} />
+        <SplitChip
+          key={pane.id}
+          pane={pane}
+          number={number}
+          onFocusThread={onFocusThread}
+          onClose={() => onClosePane(pane.id)}
+        />
       ))}
       {isElectron ? <div className="drag-region h-full min-w-4 flex-1" /> : null}
     </nav>
@@ -40,7 +50,11 @@ function SplitChip({
   pane: { threadRef },
   number,
   onFocusThread,
-}: NumberedPane & { readonly onFocusThread: (threadRef: ScopedThreadRef) => void }) {
+  onClose,
+}: NumberedPane & {
+  readonly onFocusThread: (threadRef: ScopedThreadRef) => void;
+  readonly onClose: () => void;
+}) {
   const gt = useGT();
   const { thread, gone } = usePaneThread(threadRef);
   const status = useSplitThreadStatus(thread);
@@ -65,7 +79,14 @@ function SplitChip({
     </>
   );
   return threadRef === null || gone ? (
-    <span className={cn(className, "text-muted-foreground")}>{content}</span>
+    <span className={cn(className, "pr-1 text-muted-foreground")}>
+      {content}
+      <span className="ml-auto flex">
+        <Button variant="ghost" size="icon-xs" aria-label={gt`Close pane`} onClick={onClose}>
+          <XIcon />
+        </Button>
+      </span>
+    </span>
   ) : (
     <button
       type="button"

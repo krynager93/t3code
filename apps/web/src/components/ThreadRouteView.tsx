@@ -198,8 +198,9 @@ export function ThreadRouteView({
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
-  // The thread the split's focused pane shows, once it is known that the route stays on it.
+  // The thread the split's focused pane shows, unless the route is about to leave it.
   let splitRef: ScopedThreadRef | null = null;
+  let splitRefKnown = false;
   if (target.kind === "draft") {
     if (
       draftSession &&
@@ -271,6 +272,7 @@ export function ThreadRouteView({
       </>
     );
     splitRef = serverThreadRef;
+    splitRefKnown = true;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
     view = (
       <ChatView
@@ -281,6 +283,7 @@ export function ThreadRouteView({
       />
     );
     splitRef = serverThreadRef;
+    splitRefKnown = true;
   } else if (renderState === "loading") {
     splitRef = serverThreadRef;
   }
@@ -293,7 +296,16 @@ export function ThreadRouteView({
     >
       <BackgroundThreadContext value={background}>
         <HiddenThreadContext value={background}>
-          <SplitView routeRef={splitRef} focusedView={view} />
+          <SplitView
+            routeRef={splitRef}
+            known={splitRefKnown}
+            focusedView={view}
+            focusedTitle={
+              splitRefKnown || hiddenByTagFilter || offShellBlocked
+                ? null
+                : (unlistedThread?.title ?? null)
+            }
+          />
         </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}

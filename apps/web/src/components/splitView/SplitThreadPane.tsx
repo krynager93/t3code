@@ -11,8 +11,6 @@ import { useGT, useMessages } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
-  useLayoutEffect,
-  useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -40,11 +38,11 @@ import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { toastManager } from "../ui/toast";
 import { SplitPaneHeader, type WindowEdges } from "./SplitPaneHeader";
+import { COMPOSER_EDITOR_SELECTOR } from "./splitPaneActions";
 import { SplitPanePicker } from "./SplitPanePicker";
 import { useSplitThreadStatus } from "./SplitThreadStatus";
 import { usePaneThread } from "./usePaneThread";
 
-const COMPOSER_EDITOR_SELECTOR = '[data-workspace-area="composer"] [contenteditable="true"]';
 const CONTROL_SELECTOR = [
   "a[href]",
   "button",
@@ -77,6 +75,7 @@ export function SplitThreadPane({
   edges,
   focused,
   focusedView,
+  focusedTitle,
   shownThreads,
   onFocusThread,
   onPickThread,
@@ -89,6 +88,8 @@ export function SplitThreadPane({
   readonly focused: boolean;
   /** The route's own view, which the focused pane shows; null while its thread loads. */
   readonly focusedView: ReactNode;
+  /** The title of the route's thread, when it may be shown and `focusedView` does not show it. */
+  readonly focusedTitle: string | null;
   readonly shownThreads: ReadonlyArray<ScopedThreadRef>;
   readonly onFocusThread: FocusThread;
   readonly onPickThread: (threadRef: ScopedThreadRef) => void;
@@ -100,17 +101,17 @@ export function SplitThreadPane({
   const { thread, gone } = usePaneThread(threadRef);
   const status = useSplitThreadStatus(thread);
   const poppedOut = useThreadPopout(threadRef) !== undefined;
-  // The full chat has the title in its own header, with the menu to rename it.
-  const chatShowsTitle = focused && !poppedOut;
+  const title = thread?.title ?? (focused ? focusedTitle : null);
   return (
     <section
-      aria-label={gt`Pane ${{ number }}`}
+      aria-label={title === null ? gt`Pane ${{ number }}` : gt`Pane ${{ number }}: ${{ title }}`}
+      aria-current={focused || undefined}
       data-testid={`split-pane-${pane.id}`}
       className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
       <SplitPaneHeader
         number={number}
-        title={chatShowsTitle ? null : (thread?.title ?? null)}
+        title={focused && !poppedOut ? focusedTitle : title}
         status={status.label}
         focused={focused}
         edges={edges}
@@ -159,25 +160,24 @@ function PaneNotice({ gone }: { readonly gone: boolean }) {
 
 /** Lays the full chat out for its pane instead of the window. */
 function FocusedPaneBody({ children }: { readonly children: ReactNode }) {
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the pane's width with ResizeObserver, since no media query sees it
-  useLayoutEffect(() => {
-    if (bodyRef.current === null) return;
-    return observeResize(bodyRef.current, ([entry]) => {
+  // The chat mounts once the width is known: its panel remounts when it changes sides.
+  const [narrow, setNarrow] = useState<boolean | null>(null);
+  const measure = (body: HTMLDivElement) => {
+    setNarrow(body.getBoundingClientRect().width <= RIGHT_PANEL_SHEET_MAX_WIDTH);
+    return observeResize(body, ([entry]) => {
       // Fullscreen stretches the pane, and moving the panel then would end the fullscreen.
-      if (entry === undefined || entry.target.ownerDocument.fullscreenElement) return;
+      if (entry === undefined || body.ownerDocument.fullscreenElement) return;
       setNarrow(entry.contentRect.width <= RIGHT_PANEL_SHEET_MAX_WIDTH);
     });
-  }, []);
+  };
   return (
     <div
-      ref={bodyRef}
+      ref={measure}
       // The pane's bar already clears the window's own controls, so the chat's header does not.
       // Layout containment keeps the chat's fixed title bar controls inside this box.
       className="flex min-h-0 flex-1 flex-col contain-layout [--workspace-controls-right:0.75rem] [--workspace-controls-top:0px] [--workspace-native-controls-inset:0px] [--workspace-titlebar-content-left:var(--workspace-gutter-start)] [--workspace-topbar-height:2.25rem]"
     >
-      <NarrowPaneContext value={narrow}>{children}</NarrowPaneContext>
+      {narrow === null ? null : <NarrowPaneContext value={narrow}>{children}</NarrowPaneContext>}
     </div>
   );
 }

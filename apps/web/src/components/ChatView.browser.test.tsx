@@ -10,6 +10,7 @@ import {
   type SplitNode,
 } from "@t3tools/client-runtime/state/split-layout";
 import {
+  EnvironmentId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   ProviderSessionId,
@@ -25,6 +26,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -54,6 +56,8 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { environmentCatalog } from "~/connection/catalog";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { getRouter } from "~/router";
 import { splitPaneOrExplain } from "~/components/splitView/splitPaneActions";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
@@ -1511,7 +1515,7 @@ async function openSplitView(
   await using stack = new AsyncDisposableStack();
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   stack.defer(async () => {
-    useSplitViewStore.setState({ layout: null, closingPaneId: null });
+    useSplitViewStore.setState({ layout: null, closing: null });
     useRightPanelStore.setState(useRightPanelStore.getInitialState());
     sessionStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
     localStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
@@ -2120,4 +2124,165 @@ it("split view: a divider follows the pointer beside a pane held at its minimum"
   await dragDivider(divider, "row", -100);
   await vi.waitFor(() => expect(widths()).toEqual([620, 420, 360]));
   expect(storedSizes().map((size) => Math.round(size * 1400))).toEqual([620, 420, 360]);
+});
+
+it.each(["overtaken", "blocked"] as const)(
+  "split view: a close whose navigation is %s never removes the pane later",
+  async (outcome) => {
+    const left = threadWithHistory(`late-left-${outcome}`, 1);
+    const right = threadWithHistory(`late-right-${outcome}`, 1);
+    await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+    await expect.element(page.getByText(`Answer 0 for ${right.id}.`)).toBeVisible();
+    const close = closeButton("left").element() as HTMLButtonElement;
+    if (outcome === "blocked") {
+      const blocked = vi.fn(() => true);
+      const unblock = app.router.history.block({ blockerFn: blocked, enableBeforeUnload: false });
+      close.click();
+      await vi.waitFor(() => expect(blocked).toHaveBeenCalled());
+      unblock();
+    } else {
+      close.click();
+      await app.router.navigate({ href: "/settings/general" });
+      await app.router.navigate({ href: pathOf(left) });
+    }
+    expect(app.pathname()).toBe(pathOf(left));
+
+    await app.router.navigate({ href: pathOf(right) });
+    await vi.waitFor(() => expect(storedLayout().focusedPaneId).toBe("right"));
+    expect(shownThreads()).toEqual([left.id, right.id]);
+    expect(panes()).toHaveLength(2);
+  },
+);
+
+it("split view: focusing a wide pane mounts its open panel once, beside the chat", async () => {
+  const left = threadWithHistory("wide-left", 1);
+  const right = threadWithHistory("wide-right", 1);
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  await page.viewport(2600, 1000);
+  await expect.element(page.getByText("Answer 0 for wide-right.")).toBeVisible();
+  useRightPanelStore.getState().open(refOf(right.id), "files");
+  const selector = '[data-preview-panel-mode="inline"], [data-slot="sheet-popup"]';
+  const mounted = new Set<Element>();
+  const observer = new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.addedNodes])) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches(selector)) mounted.add(node);
+      for (const panel of node.querySelectorAll(selector)) mounted.add(panel);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  using _observer = { [Symbol.dispose]: () => observer.disconnect() };
+
+  await app.router.navigate({ href: pathOf(right) });
+  await vi.waitFor(() =>
+    expect(paneElement("right").querySelector('[data-preview-panel-mode="inline"]')).not.toBeNull(),
+  );
+  expect([...mounted].map((panel) => panel.getAttribute("data-preview-panel-mode"))).toEqual([
+    "inline",
+  ]);
+});
+
+it("split view: a focused pane on an environment that is not connected can still be closed", async () => {
+  const left = threadWithHistory("reach-left", 1);
+  const away: SplitNode = {
+    kind: "pane",
+    id: "away",
+    threadRef: { environmentId: EnvironmentId.make("elsewhere"), threadId: ThreadId.make("away") },
+  };
+  await using app = await openSplitView([left], row("left", paneOf("left", left.id), away));
+  await expect.element(page.getByText("Answer 0 for reach-left.")).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: `Pane 1: ${left.title}` }))
+    .toHaveAttribute("aria-current", "true");
+
+  await app.router.navigate({ href: "/elsewhere/away" });
+  await expect.element(pane("away").getByText("Thread unavailable")).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: "Pane 2", exact: true }))
+    .toHaveAttribute("aria-current", "true");
+  await expect.element(pane("left").getByText("Answer 0 for reach-left.")).toBeVisible();
+
+  await closeButton("away").click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(left)));
+  await vi.waitFor(() => expect(panes()).toHaveLength(0));
+});
+
+it("split view: a focused thread whose environment was switched off keeps its title", async () => {
+  const left = threadWithHistory("off-left", 1);
+  const older: FakeThread = { ...threadWithHistory("off-older", 1), olderSettled: true };
+  // The shell never lists the thread, so only its own detail knows the title.
+  using _family = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, () => Effect.never);
+  await using app = await openSplitView([left, older], sideBySide(left.id, older.id));
+  await expect.element(page.getByText("Answer 0 for off-left.")).toBeVisible();
+  await app.router.navigate({ href: pathOf(older) });
+  await expect.element(pane("right").getByText("Answer 0 for off-older.")).toBeVisible();
+  const setEnabled = (enabled: boolean) =>
+    runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+      environmentId: ENVIRONMENT_ID,
+      enabled,
+    });
+  await using _on = { [Symbol.asyncDispose]: async () => void (await setEnabled(true)) };
+  await setEnabled(false);
+  await expect.element(pane("right").getByText("Thread unavailable")).toBeVisible();
+  await expect.element(pane("right").getByText(older.title, { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: `Pane 2: ${older.title}` }))
+    .toHaveAttribute("aria-current", "true");
+});
+
+it("split view: a route to a thread that does not exist leaves the panes as they were", async () => {
+  const [left, right] = ["exists-left", "exists-right"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread];
+  const deleted: FakeThread = { ...threadWithHistory("exists-not", 1), deleted: true };
+  await using app = await openSplitView([left, right, deleted], sideBySide(left.id, right.id));
+  await expect.element(page.getByText("Answer 0 for exists-right.")).toBeVisible();
+  const before = storedLayout();
+  await app.router.navigate({ href: pathOf(deleted) });
+  await vi.waitFor(() => expect(app.pathname()).not.toBe(pathOf(deleted)));
+  expect(storedLayout()).toEqual(before);
+});
+
+it("split view: closing another pane keeps DOM focus, or moves it to the composer if it was there", async () => {
+  const [a, b, c, d] = ["dom-a", "dom-b", "dom-c", "dom-d"].map((name) =>
+    threadWithHistory(name, 1),
+  ) as [FakeThread, FakeThread, FakeThread, FakeThread];
+  await using _app = await openSplitView(
+    [b, a, c, d],
+    row("b", paneOf("a", a.id), paneOf("b", b.id), {
+      kind: "split",
+      direction: "column",
+      sizes: [1, 1],
+      children: [paneOf("c", c.id), paneOf("d", d.id)],
+    }),
+  );
+  await expect.element(page.getByText("Answer 0 for dom-d.")).toBeVisible();
+  const kept = pane("b").getByRole("button", { name: "Split right" });
+  (kept.element() as HTMLButtonElement).focus();
+  (closeButton("d").element() as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(3));
+  await expect.element(kept).toHaveFocus();
+
+  await closeButton("c").click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(2));
+  await expect.element(pane("b").getByTestId("composer-editor")).toHaveFocus();
+});
+
+it("split view: the narrow view can close empty panes and panes whose thread is gone", async () => {
+  const left = threadWithHistory("chips-left", 1);
+  await using _app = await openSplitView(
+    [left],
+    row("left", paneOf("left", left.id), emptyPane("empty"), paneOf("gone", "chips-gone")),
+  );
+  await expect.element(page.getByText("Answer 0 for chips-left.")).toBeVisible();
+  splitContainer().style.maxWidth = "310px";
+  const close = page
+    .getByRole("navigation", { name: "Other panes" })
+    .getByRole("button", { name: "Close pane" });
+  await vi.waitFor(() => expect(close.elements()).toHaveLength(2));
+  await close.first().click();
+  await vi.waitFor(() => expect(shownThreads()).toEqual([left.id, "chips-gone"]));
+  await close.click();
+  await vi.waitFor(() => expect(shownThreads()).toEqual([left.id]));
+  await expect.element(page.getByText("Answer 0 for chips-left.")).toBeVisible();
 });

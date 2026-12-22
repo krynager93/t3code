@@ -6,6 +6,7 @@ import {
   splitPanes,
   type SplitLayout,
 } from "@t3tools/client-runtime/state/split-layout";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -37,10 +38,10 @@ export function readStoredSplitLayout(): SplitLayout | null {
 interface SplitViewState {
   readonly layout: SplitLayout | null;
   /**
-   * The focused pane, once the user closed it. It goes when the route reaches another pane:
-   * without it, the route's thread would have no pane and would take over the one left focused.
+   * The focused pane, once the user closed it. It goes when the route reaches `target`: without
+   * it, the route's thread would have no pane and would take over the one left focused.
    */
-  readonly closingPaneId: string | null;
+  readonly closing: { readonly paneId: string; readonly target: ScopedThreadRef } | null;
 }
 
 /**
@@ -49,15 +50,21 @@ interface SplitViewState {
  */
 export const useSplitViewStore = create<SplitViewState>(() => ({
   layout: readStoredSplitLayout(),
-  closingPaneId: null,
+  closing: null,
 }));
 
 export const selectSplitViewOpen = (state: SplitViewState): boolean =>
   state.layout !== null && splitPanes(state.layout).length > 1;
 
+const layoutHasThread = (layout: SplitLayout, threadRef: ScopedThreadRef | null) =>
+  threadRef !== null &&
+  splitPanes(layout).some(
+    (pane) => pane.threadRef !== null && threadKey(pane.threadRef) === threadKey(threadRef),
+  );
+
 function storeSplitLayout(layout: SplitLayout) {
   if (useSplitViewStore.getState().layout === layout) return;
-  useSplitViewStore.setState({ layout, closingPaneId: null });
+  useSplitViewStore.setState({ layout, closing: null });
   try {
     const encoded = encodeSplitLayout(layout);
     sessionStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, encoded);
@@ -66,14 +73,14 @@ function storeSplitLayout(layout: SplitLayout) {
 }
 
 function layoutForRoute(
-  { layout, closingPaneId }: SplitViewState,
+  { layout, closing }: SplitViewState,
   routeRef: ScopedThreadRef,
 ): SplitLayout {
   if (layout === null) return singlePaneLayout(routeRef);
   const reconciled = reconcileSplitLayout(layout, routeRef);
-  return closingPaneId === null || reconciled.focusedPaneId === closingPaneId
-    ? reconciled
-    : closePane(reconciled, closingPaneId);
+  return closing !== null && threadKey(closing.target) === threadKey(routeRef)
+    ? closePane(reconciled, closing.paneId)
+    : reconciled;
 }
 
 /** The layout shown at `routeRef`, which is one pane while no split is open. */
@@ -88,10 +95,17 @@ export function updateSplitLayout(
   storeSplitLayout(update(readSplitLayout(routeRef)));
 }
 
-export function closeFocusedPaneOnRouteChange(routeRef: ScopedThreadRef) {
+/** Closes the focused pane once the route reaches `target`. Returns the way to call that off. */
+export function closeFocusedPaneAt(routeRef: ScopedThreadRef, target: ScopedThreadRef) {
   const layout = readSplitLayout(routeRef);
   storeSplitLayout(layout);
-  useSplitViewStore.setState({ closingPaneId: layout.focusedPaneId });
+  const closing = { paneId: layout.focusedPaneId, target };
+  useSplitViewStore.setState({ closing });
+  return () => {
+    if (useSplitViewStore.getState().closing === closing) {
+      useSplitViewStore.setState({ closing: null });
+    }
+  };
 }
 
 let pickerFocusPaneId: string | null = null;
@@ -107,15 +121,23 @@ export function takePickerFocus(paneId: string): boolean {
   return true;
 }
 
-/** The split shown at `routeRef`, or null for the single view. A null route shows no split. */
-export function useSplitLayout(routeRef: ScopedThreadRef | null): SplitLayout | null {
+/**
+ * The split shown at `routeRef`, or null for the single view. A null route shows no split. A
+ * thread that is not `known` to exist takes over the focused pane on screen, not in storage.
+ */
+export function useSplitLayout(
+  routeRef: ScopedThreadRef | null,
+  known: boolean,
+): SplitLayout | null {
   const background = use(BackgroundThreadContext);
   const state = useSplitViewStore();
   const layout =
     routeRef !== null && selectSplitViewOpen(state) ? layoutForRoute(state, routeRef) : null;
+  const storable = known || (state.layout !== null && layoutHasThread(state.layout, routeRef));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the router location is the external source of truth for which pane is focused, and the stored layout follows it
   useEffect(() => {
-    if (!background && layout !== null) storeSplitLayout(layout);
-  }, [background, layout]);
+    if (background || layout === null || !storable) return;
+    storeSplitLayout(layout);
+  }, [background, layout, storable]);
   return layout !== null && splitPanes(layout).length > 1 ? layout : null;
 }

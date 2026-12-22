@@ -9,21 +9,25 @@ import {
 } from "@t3tools/client-runtime/state/split-layout";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import type { useNavigate } from "@tanstack/react-router";
+import type { AnyRouter } from "@tanstack/react-router";
 import type { useGT } from "gt-react";
 
+import { onNavigationBlocked } from "../../lib/navigationBlockers";
+import { isInSideChatPane } from "../../lib/sideChatPane";
 import { randomUUID } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
-  closeFocusedPaneOnRouteChange,
+  closeFocusedPaneAt,
   focusPickerOnMount,
   readSplitLayout,
   updateSplitLayout,
 } from "../../splitViewStore";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { buildThreadRouteParams, isThreadRoutePathname } from "../../threadRoutes";
 import { toastManager } from "../ui/toast";
+
+export const COMPOSER_EDITOR_SELECTOR = '[data-workspace-area="composer"] [contenteditable="true"]';
 
 /**
  * Splits `paneId` (the focused pane by default) of the window showing `routeRef`, or says in a
@@ -81,24 +85,53 @@ function canFocus({ threadRef }: SplitPane): boolean {
  */
 export function closePaneAndFollow(input: {
   readonly routeRef: ScopedThreadRef;
-  readonly navigate: ReturnType<typeof useNavigate>;
+  readonly router: AnyRouter;
   readonly paneId?: string;
 }) {
-  const { routeRef } = input;
+  const { routeRef, router } = input;
   const layout = readSplitLayout(routeRef);
   const paneId = input.paneId ?? layout.focusedPaneId;
   if (paneId !== layout.focusedPaneId) {
     updateSplitLayout(routeRef, (current) => closePane(current, paneId));
+    focusComposerIfFocusIsLost();
     return;
   }
   const next = paneAfterClose(layout, paneId, canFocus)?.threadRef ?? null;
   if (next === null) {
     updateSplitLayout(routeRef, () => singlePaneLayout(routeRef));
+    focusComposerIfFocusIsLost();
     return;
   }
-  closeFocusedPaneOnRouteChange(routeRef);
-  void input.navigate({
-    to: "/$environmentId/$threadId",
-    params: buildThreadRouteParams(next),
+  const callOffClose = closeFocusedPaneAt(routeRef, next);
+  const cancel = () => {
+    stopLoads();
+    stopBlocked();
+    callOffClose();
+  };
+  // Lasts until the route leaves `next`, by when the close has been applied or never will be.
+  const stopLoads = router.subscribe("onBeforeLoad", ({ toLocation }) => {
+    if (!isThreadRoutePathname(toLocation.pathname, next)) cancel();
+  });
+  // The navigation stays pending when a history blocker declines it.
+  const stopBlocked = onNavigationBlocked(router.history, cancel);
+  void router
+    .navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) })
+    .catch(cancel);
+}
+
+/** Closing a pane removes the button that was pressed, which leaves DOM focus nowhere. */
+function focusComposerIfFocusIsLost() {
+  requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return;
+    // Focusing the composer would raise a touch device's keyboard.
+    const composer = window.matchMedia("(pointer: coarse)").matches
+      ? undefined
+      : [...document.querySelectorAll<HTMLElement>(COMPOSER_EDITOR_SELECTOR)].find(
+          (editor) => !isInSideChatPane(editor),
+        );
+    const target =
+      composer ??
+      document.querySelector<HTMLElement>("[data-split-view-container] [aria-current] button");
+    target?.focus();
   });
 }

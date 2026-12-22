@@ -13,7 +13,7 @@ import {
   type SplitPane,
 } from "@t3tools/client-runtime/state/split-layout";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   Fragment,
@@ -45,16 +45,27 @@ type UpdateLayout = (update: (layout: SplitLayout) => SplitLayout) => void;
  */
 export function SplitView({
   routeRef,
+  known,
   focusedView,
+  focusedTitle,
 }: {
   readonly routeRef: ScopedThreadRef | null;
+  /** Whether the route's thread is known to exist. */
+  readonly known: boolean;
+  /** The title of the route's thread, when it may be shown and `focusedView` does not show it. */
+  readonly focusedTitle: string | null;
   readonly focusedView: ReactNode;
 }) {
-  const layout = useSplitLayout(routeRef);
+  const layout = useSplitLayout(routeRef, known);
   return routeRef === null || layout === null ? (
     focusedView
   ) : (
-    <SplitPanes routeRef={routeRef} layout={layout} focusedView={focusedView} />
+    <SplitPanes
+      routeRef={routeRef}
+      layout={layout}
+      focusedView={focusedView}
+      focusedTitle={focusedTitle}
+    />
   );
 }
 
@@ -62,12 +73,15 @@ function SplitPanes({
   routeRef,
   layout,
   focusedView,
+  focusedTitle,
 }: {
+  readonly focusedTitle: string | null;
   readonly routeRef: ScopedThreadRef;
   readonly layout: SplitLayout;
   readonly focusedView: ReactNode;
 }) {
   const gt = useGT();
+  const router = useRouter();
   const navigate = useNavigate();
   const composerRef = useComposerHandleContext();
   const routeKey = threadKey(routeRef);
@@ -97,6 +111,7 @@ function SplitPanes({
     });
   };
 
+  const closePane = (paneId: string) => closePaneAndFollow({ routeRef, router, paneId });
   const panes = splitPanes(layout).map((pane, index) => ({ pane, number: index + 1 }));
   const shownThreads = panes.flatMap(({ pane }) => pane.threadRef ?? []);
   const numberOf = (pane: SplitPane) =>
@@ -107,6 +122,7 @@ function SplitPanes({
         <SplitChipStrip
           panes={panes.filter(({ pane }) => pane.id !== layout.focusedPaneId)}
           onFocusThread={focusThread}
+          onClosePane={closePane}
         />
       ) : null}
       {/* Nothing mounts before the first measurement, which comes before the first paint. */}
@@ -125,6 +141,7 @@ function SplitPanes({
                 edges={edges}
                 focused={pane.id === layout.focusedPaneId}
                 focusedView={focusedView}
+                focusedTitle={focusedTitle}
                 shownThreads={shownThreads}
                 onFocusThread={focusThread}
                 onPickThread={(threadRef) => {
@@ -136,7 +153,7 @@ function SplitPanes({
                 onSplit={(direction) =>
                   splitPaneOrExplain({ routeRef, direction, gt, paneId: pane.id })
                 }
-                onClose={() => closePaneAndFollow({ routeRef, navigate, paneId: pane.id })}
+                onClose={() => closePane(pane.id)}
               />
             )}
           />
