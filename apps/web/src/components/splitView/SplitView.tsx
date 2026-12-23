@@ -243,7 +243,11 @@ function SplitDivider({
 }) {
   const gt = useGT();
   const row = node.direction === "row";
-  const drag = useResizeDrag<HTMLButtonElement>((event) => {
+  const {
+    cancel: _cancel,
+    refresh: _refresh,
+    ...drag
+  } = useResizeDrag<HTMLButtonElement>((event) => {
     const container = event.currentTarget.parentElement;
     if (!container) return null;
     const lengthOf = (element: Element) => {
