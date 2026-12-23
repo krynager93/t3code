@@ -2550,6 +2550,52 @@ const sidebarRow = (thread: FakeThread) =>
     )!,
   );
 
+it.each(["Archive", "Delete"] as const)(
+  "split view: %s on the focused thread closes its pane and goes to the next one",
+  async (name) => {
+    // Without runs it has no session, whose stop the fake server would never confirm.
+    const a = threadWithHistory(`${name}-a`, 0);
+    const b = threadWithHistory(`${name}-b`, 1);
+    const c = threadWithHistory(`${name}-c`, 1);
+    await using app = await openSplitView(
+      [a, b, c],
+      row("a", paneOf("a", a.id), paneOf("b", b.id), paneOf("c", c.id)),
+      { acceptCommands: true },
+    );
+    await expect.element(page.getByText(`Answer 0 for ${b.id}.`)).toBeVisible();
+    await sidebarRow(a).click({ button: "right" });
+    await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+    if (name === "Delete") {
+      await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+    }
+
+    await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
+    await vi.waitFor(() => expect(shownThreads()).toEqual([b.id, c.id]));
+    expect(storedLayout().focusedPaneId).toBe("b");
+  },
+);
+
+it("split view: marks a thread read only once its pane is focused", async () => {
+  const [a, b] = ["read-a", "read-b"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView([a, b], sideBySide(a.id, b.id), { acceptCommands: true });
+  const visited = () => [
+    ...new Set(
+      dispatchedCommands().flatMap((command) =>
+        command.type === "thread.visit" ? [command.threadId] : [],
+      ),
+    ),
+  ];
+  await expect.element(page.getByText("Answer 0 for read-b.")).toBeVisible();
+  await vi.waitFor(() => expect(visited()).toEqual([a.id]));
+
+  await pane("right").getByTestId("composer-editor").click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
+  await vi.waitFor(() => expect(visited()).toEqual([a.id, b.id]));
+});
+
 it("split view: Open in split adds the thread beside the focused pane, or goes to the pane that has it", async () => {
   const [a, b, c] = ["open-a", "open-b", "open-c"].map((name) => threadWithHistory(name, 1)) as [
     FakeThread,

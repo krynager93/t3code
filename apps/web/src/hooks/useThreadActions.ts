@@ -72,6 +72,7 @@ import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { leavePaneOfRemovedThread } from "../components/splitView/splitPaneActions";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -515,14 +516,20 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     opts.onArchived?.();
+    const wentToOtherPane =
+      shouldNavigateToDraft &&
+      !navigatedDuringArchive &&
+      leavePaneOfRemovedThread({ routeRef: threadRef, router });
     showThreadUndoNotice({
       action: "Archived",
       claim: action,
-      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
+      // Returning would put the thread in place of the pane's that was gone to.
+      undo: () =>
+        unarchiveThread(threadRef, { navigate: shouldNavigateToDraft && !wentToOtherPane }),
       failureTitle: msg("Failed to undo archive"),
     });
 
-    if (shouldNavigateToDraft && !navigatedDuringArchive) {
+    if (shouldNavigateToDraft && !navigatedDuringArchive && !wentToOtherPane) {
       const navigationResult = await settlePromise(() =>
         handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
       );
@@ -808,7 +815,11 @@ export function useThreadActions() {
     clearTerminalUiState(threadRef);
     clearDeletedThreadPanelState(threadRef);
 
-    if (shouldNavigateToFallback && !navigatedDuringDelete) {
+    if (
+      shouldNavigateToFallback &&
+      !navigatedDuringDelete &&
+      !leavePaneOfRemovedThread({ routeRef: threadRef, router })
+    ) {
       const fallbackThread = fallbackThreadId
         ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
         : null;

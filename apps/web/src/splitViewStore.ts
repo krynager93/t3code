@@ -74,6 +74,11 @@ export function isShownInSplit(threadRef: ScopedThreadRef | null): boolean {
   return selectSplitViewOpen(state) && layoutHasThread(state.layout!, threadRef);
 }
 
+/** Whether `threadRef` has a pane on screen while a split is shown, not just a chip. */
+export function isDrawnInSplit(threadRef: ScopedThreadRef): boolean {
+  return !useSplitViewStore.getState().onlyFocusedDrawn && isShownInSplit(threadRef);
+}
+
 function storeSplitLayout(layout: SplitLayout) {
   if (useSplitViewStore.getState().layout === layout) return;
   useSplitViewStore.setState({ layout, closing: null });

@@ -24,6 +24,7 @@ import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../../lib/w
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   closeFocusedPaneAt,
+  isShownInSplit,
   readSplitLayout,
   updateSplitLayout,
   useSplitViewStore,
@@ -223,8 +224,9 @@ export function closePaneAndFollow(input: {
   readonly routeRef: ScopedThreadRef;
   readonly router: AnyRouter;
   readonly paneId?: string;
+  readonly replace?: boolean;
 }) {
-  const { routeRef, router } = input;
+  const { routeRef, router, replace = false } = input;
   const layout = readSplitLayout(routeRef);
   const paneId = input.paneId ?? layout.focusedPaneId;
   if (paneId !== layout.focusedPaneId) {
@@ -253,8 +255,23 @@ export function closePaneAndFollow(input: {
   // The navigation stays pending when a history blocker declines it.
   const stopBlocked = onNavigationBlocked(router.history, cancel);
   void router
-    .navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) })
+    .navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next), replace })
     .catch(cancel);
+}
+
+/**
+ * After the thread at `routeRef` was archived or deleted, closes its pane and goes to another.
+ * Returns false without a split, or when no other pane has a thread to go to.
+ */
+export function leavePaneOfRemovedThread(input: {
+  readonly routeRef: ScopedThreadRef;
+  readonly router: AnyRouter;
+}): boolean {
+  if (!isShownInSplit(input.routeRef)) return false;
+  const layout = readSplitLayout(input.routeRef);
+  if (paneAfterClose(layout, layout.focusedPaneId, canFocus) === null) return false;
+  closePaneAndFollow({ ...input, replace: true });
+  return true;
 }
 
 /** Closing a pane removes the button that was pressed, which leaves DOM focus nowhere. */

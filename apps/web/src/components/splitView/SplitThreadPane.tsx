@@ -281,6 +281,7 @@ function EmbeddedThread({
   // The diff panel and the terminal drawer belong to the full chat, which focusing mounts.
   const panel: SideChatParentPanel = {
     hostRef: threadRef,
+    keepUnread: true,
     openToolDiff: (target) => {
       useDiffPanelStore.getState().selectToolCall(threadRef, target);
       useRightPanelStore.getState().open(threadRef, "diff");
