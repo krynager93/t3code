@@ -3,6 +3,7 @@ import {
   canonicalJsonDigest,
   type KeybindingRule,
   type ResolvedKeybindingsConfig,
+  SPLIT_VIEW_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -14,6 +15,7 @@ import {
   extractKeybindingOverrides,
   matchesKeybindingShortcut,
   mergeWithDefaultKeybindings,
+  parseKeybindingShortcut,
   resolveShortcutForComposerModifier,
 } from "./keybindings.ts";
 
@@ -28,6 +30,34 @@ describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
     expect(
       canonicalJsonDigest({ maxCount: MAX_KEYBINDINGS_COUNT, defaults: modifiedDefaults }),
     ).not.toBe(KEYBINDINGS_DEFAULTS_DIGEST);
+  });
+});
+
+describe("split view keybindings", () => {
+  it("gives every command a default shortcut", () => {
+    expect(parseKeybindingShortcut("mod+\\")).toMatchObject({ key: "\\", modKey: true });
+    for (const command of SPLIT_VIEW_KEYBINDING_COMMANDS) {
+      expect(DEFAULT_RESOLVED_KEYBINDINGS.map((rule) => rule.command)).toContain(command);
+    }
+  });
+
+  it("matches the physical key when macOS modifiers change the typed character", () => {
+    for (const [value, key, code] of [
+      ["mod+alt+\\", "«", "Backslash"],
+      ["mod+alt+1", "¡", "Digit1"],
+      ["mod+shift+\\", "|", "Backslash"],
+    ] as const) {
+      const shortcut = parseKeybindingShortcut(value)!;
+      const event = {
+        key,
+        code,
+        metaKey: true,
+        ctrlKey: false,
+        shiftKey: shortcut.shiftKey,
+        altKey: shortcut.altKey,
+      };
+      expect(matchesKeybindingShortcut(event, shortcut, "MacIntel")).toBe(true);
+    }
   });
 });
 

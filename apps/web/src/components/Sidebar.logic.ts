@@ -60,6 +60,7 @@ import { isModelPickerOpen, subscribeToModelPickerVisibility } from "../modelPic
 import { shortcutModifierStore } from "../shortcutModifierState";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import { isShownInSplit } from "../splitViewStore";
 import {
   isRecentThreadSwitcherOpen,
   subscribeToRecentThreadSwitcherOpen,
@@ -918,6 +919,7 @@ export function threadShortcutContext(routeThreadRef: ScopedThreadRef | null) {
       "preview",
     rightPanelOpen: isRightPanelOpen(routeThreadRef),
     modelPickerOpen: isModelPickerOpen(),
+    splitViewOpen: isShownInSplit(routeThreadRef),
     isWeb: !isElectron,
     isDesktop: isElectron,
   };

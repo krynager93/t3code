@@ -191,6 +191,7 @@ import {
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
+import { ComposerUsageMeter } from "./ComposerUsageMeter.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -2083,6 +2084,7 @@ export const Composer = memo(function Composer(props: {
           ) : null}
         </View>
       </ComposerSurface>
+      <ComposerUsageMeter threadRef={props.threadRef} onOpen={() => setUsageOpenedAt(Date.now())} />
       {operateDenied ? (
         <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 16, paddingRight: 16 }}>
           {m(msg("This connection cannot control this task. You can still edit your draft."))}

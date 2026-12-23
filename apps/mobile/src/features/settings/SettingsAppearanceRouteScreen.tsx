@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
+import {
+  composerUsageMeterEnabledAtom,
+  saveMobilePreferences,
+  usageLimitsShowUsedAtom,
+} from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { useGT } from "gt-react-native";
@@ -21,6 +25,7 @@ export function SettingsAppearanceRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom);
+  const composerUsageMeterEnabled = useAtomValue(composerUsageMeterEnabledAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
 
   return (
@@ -47,6 +52,13 @@ export function SettingsAppearanceRouteScreen() {
             disabled={showUsed === null}
             value={showUsed === true}
             onValueChange={(value) => void savePreferences({ usageLimitsShowUsed: value })}
+          />
+          <SettingsSwitchRow
+            label={gt`Show usage under the composer`}
+            subtitle={gt`Show usage limits and context used in a line under the message box.`}
+            disabled={composerUsageMeterEnabled === null}
+            value={composerUsageMeterEnabled === true}
+            onValueChange={(value) => void savePreferences({ composerUsageMeterEnabled: value })}
           />
           <SettingsRow icon="text.alignleft" label={gt`Thread rows`} target="SettingsThreadRows" />
         </SettingsSection>

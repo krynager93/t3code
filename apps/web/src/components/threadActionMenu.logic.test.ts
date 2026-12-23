@@ -95,6 +95,7 @@ describe("buildSidebarThreadMenuItems", () => {
       canShareWithGuest: true,
       canContinueElsewhere: true,
       canMoveWorkspace: true,
+      canOpenInSplit: true,
       confirmsDelete: true,
     });
     const disabled = (list: ReadonlyArray<ContextMenuItem>): string[] =>

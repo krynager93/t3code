@@ -12564,6 +12564,21 @@
   "b2ec7dff2dde1179": "Editando mensaje en cola",
   "3cf5edff32d8b019": "Descartar límites de uso",
   "3b83ac2c1d6ca9ae": "Límites de uso",
+  "07937f191225f79b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cuenta"],
+        "other": [["count"], " cuentas"]
+      }
+    ]
+  ],
+  "c56ef41249d59a0b": [["label"], " ", ["percent"], "% usado"],
+  "55146249e1b2ea95": [["label"], " ", ["percent"], "% restante"],
+  "ae0bb36476993cda": ["Contexto ", ["used"]],
+  "578324e02f2b8851": ["Contexto ", ["used"], " / ", ["max"]],
+  "acb47060989eae0a": ["Uso: ", ["summary"]],
   "bf0454a93bc145ac": "Elige una fecha y una hora futuras.",
   "77c421d90fa5745b": "Modo de posposición",
   "66f7a4348b77956c": "Cantidad de tiempo",
@@ -14225,6 +14240,8 @@
   "20102b1884591f73": "Aún no hay agentes",
   "c3a48b9bbe9004ae": "Mostrar uso consumido",
   "9fb5b0ab2b41bf4d": "Llenar las barras de límites del 0 % al 100 % usado en lugar de vaciar la cuota restante.",
+  "193ee55819944e2f": "Mostrar el uso bajo el cuadro de mensaje",
+  "ea8d7a882da03bf7": "Muestra los límites de uso y el contexto usado en una línea bajo el cuadro de mensaje.",
   "e888395725d21116": [
     {
       "i": 1,

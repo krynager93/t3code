@@ -143,6 +143,7 @@ import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
+import { AttentionChipStrip, useAttentionChipStripHeight } from "./AttentionChipStrip.tsx";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
@@ -455,6 +456,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   );
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
   useAtomMount(threadStreamHaptics(threadRef));
+  // A thread list beside the thread already says who needs the user. A hidden one, or one that
+  // comes over the thread, does not.
+  const listBeside =
+    split !== null && !split.isCollapsed && split.displayMode === "sidebarBesideDetail";
+  const attentionStripHeight = useAttentionChipStripHeight(
+    inspectorPreview === undefined && !listBeside ? threadRef : null,
+  );
 
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
   const syncingMessages = useSyncingMessages(threadRef, thread !== null);
@@ -1385,12 +1393,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           openAgents={openAgents}
           contentSidesLeft={contentSides.left}
           contentSidesRight={contentSides.right}
+          topOverlayHeight={attentionStripHeight}
         />
         {inspectorPreview === undefined && serverBrowserEnabled ? (
           <ThreadBrowserFloat
             environmentId={environmentId}
             threadId={threadId}
             enabled={serverBrowserEnabled}
+            topOverlayHeight={attentionStripHeight}
             onOpen={openBrowserPreview}
           />
         ) : null}
@@ -1461,6 +1471,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         )}
       </KeyboardInset>
+      {attentionStripHeight === 0 ? null : (
+        <AttentionChipStrip
+          threadRef={threadRef}
+          height={attentionStripHeight}
+          left={contentSides.left}
+          right={contentSides.right}
+        />
+      )}
     </ThreadInspectorPreviewContext.Provider>
   );
 }
@@ -1481,6 +1499,7 @@ interface ThreadTimelinePaneProps {
   readonly openAgents: () => void;
   readonly contentSidesLeft: number;
   readonly contentSidesRight: number;
+  readonly topOverlayHeight: number;
 }
 
 /**
@@ -1506,6 +1525,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     openAgents,
     contentSidesLeft,
     contentSidesRight,
+    topOverlayHeight,
   } = props;
   const { environmentId, threadId } = threadRef;
   const theme = useTheme();
@@ -2022,13 +2042,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         contentPadding={{
           left: contentSidesLeft,
           right: contentSidesRight,
-          top: 8,
+          top: topOverlayHeight + 8,
           bottom: 12,
         }}
         layout={{ flex: 1 }}
       />
     ),
-    [rows, openAnchorKey, contentSidesLeft, contentSidesRight],
+    [rows, openAnchorKey, contentSidesLeft, contentSidesRight, topOverlayHeight],
   );
 
   const showEmptyPlaceholder =

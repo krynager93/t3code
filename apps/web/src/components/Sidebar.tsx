@@ -184,8 +184,10 @@ import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHand
 import {
   buildThreadRouteParams,
   resolveActiveThreadRouteRef,
+  resolveThreadRouteRef,
   resolveThreadRouteTarget,
 } from "../threadRoutes";
+import { canOpenInSplit, openInSplit } from "./splitView/splitPaneActions";
 import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
@@ -3377,6 +3379,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
+        // Null on drafts and pages, which show no panes.
+        const readRouteRef = () => resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+        const routeRef = readRouteRef();
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
@@ -3409,6 +3414,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
                 isPoppedOut: wasPoppedOut,
+                canOpenInSplit:
+                  !isMobile &&
+                  !wasPoppedOut &&
+                  routeRef !== null &&
+                  scopedThreadKey(routeRef) !== threadKey &&
+                  canOpenInSplit(threadRef),
                 ...(threadKey === routeThreadKey
                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                   : {}),
@@ -3455,6 +3466,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "ungroup":
             void setThreadGroups(ungrouped([thread]));
             return;
+          case "open-in-split": {
+            const currentRef = readRouteRef();
+            if (currentRef !== null && openInSplit({ routeRef: currentRef, threadRef }, gt)) {
+              await navigateToThread(threadRef);
+            }
+            return;
+          }
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else popOutThread(threadRef, messages);

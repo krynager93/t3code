@@ -215,6 +215,7 @@ import { type LegendListRef } from "@legendapp/list/react";
 import { useWorkspaceRevision } from "../hooks/useWorkspaceRevision";
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { isShownInSplit } from "../splitViewStore";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
@@ -424,6 +425,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ComposerUsageMeterLine } from "./chat/ComposerUsageMeter";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -466,7 +468,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
-import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+import { ThreadHtmlPreviewTheme, ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
@@ -539,8 +541,6 @@ type ChatViewProps =
     };
 
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
-
-const ignoreComposerFocus = () => {};
 
 function createPromptHistoryReader(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -2690,7 +2690,8 @@ export default function ChatView(props: ChatViewProps) {
     workspaceLayoutElement,
     !embedded,
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    isCoarsePointer,
+    focusComposerStable,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
@@ -3331,6 +3332,7 @@ export default function ChatView(props: ChatViewProps) {
         activeElement?.getAttribute("data-testid") === "composer-editor" &&
         isInSideChatPane(activeElement) === embedded,
       draftThreadRoute: routeKind === "draft",
+      splitViewOpen: isShownInSplit(routeThreadRef),
       turnRunning: phase === "running" || phase === "connecting",
       composerEmpty: composerShortcutEmpty({
         editingQueuedMessage: queuedRunEdit.isEditing,
@@ -4660,6 +4662,23 @@ export default function ChatView(props: ChatViewProps) {
                                 onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
                               />
                             )}
+                            {composerMounted ? (
+                              <ComposerUsageMeterLine
+                                providerInstanceId={activeProviderInstanceId}
+                                providers={providerStatuses}
+                                sources={
+                                  serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                }
+                                model={activeUsageModel}
+                                contextWindow={activeContextWindow}
+                                timestampFormat={timestampFormat}
+                                onOpen={
+                                  usageLimitsOffered && usageLimitsKey !== null
+                                    ? openUsageLimits
+                                    : undefined
+                                }
+                              />
+                            ) : null}
                           </div>
                         </ComposerSurface.Host>
                         <div className="min-h-0">
@@ -4974,7 +4993,8 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
-      <ThreadVisitWatermark threadRef={routeThreadRef} />
+      {parentPanel?.keepUnread ? null : <ThreadVisitWatermark threadRef={routeThreadRef} />}
+      <ThreadHtmlPreviewTheme threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}

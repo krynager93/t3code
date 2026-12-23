@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
+import { SplitView } from "./splitView/SplitView";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
@@ -197,6 +198,9 @@ export function ThreadRouteView({
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
+  // The thread the split's focused pane shows, unless the route is about to leave it.
+  let splitRef: ScopedThreadRef | null = null;
+  let splitRefKnown = false;
   if (target.kind === "draft") {
     if (
       draftSession &&
@@ -251,10 +255,12 @@ export function ThreadRouteView({
     }
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
+    splitRef = serverThreadRef;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (loadFailure !== null) {
     view = <ThreadLoadFailedState error={loadFailure} />;
+    splitRef = serverThreadRef;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
@@ -265,6 +271,8 @@ export function ThreadRouteView({
         <PoppedOutThreadState threadRef={target.threadRef} />
       </>
     );
+    splitRef = serverThreadRef;
+    splitRefKnown = true;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
     view = (
       <ChatView
@@ -274,15 +282,31 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
+    splitRef = serverThreadRef;
+    splitRefKnown = true;
+  } else if (renderState === "loading") {
+    splitRef = serverThreadRef;
   }
 
   return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
+      data-split-view-container
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          <SplitView
+            routeRef={splitRef}
+            known={splitRefKnown}
+            focusedView={view}
+            focusedTitle={
+              splitRefKnown || hiddenByTagFilter || offShellBlocked
+                ? null
+                : (unlistedThread?.title ?? null)
+            }
+          />
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

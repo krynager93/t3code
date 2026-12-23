@@ -27,6 +27,8 @@ export interface WorkspaceFocusTarget {
   area: string;
   selector?: string;
   restore?: boolean;
+  /** While false, the request waits. */
+  ready?: () => boolean;
 }
 
 function workspaceArea(element: Element): HTMLElement | null {
@@ -218,8 +220,11 @@ export function createWorkspaceFocusController(doc: Document) {
     return false;
   };
   const focus = (name: string, restore = true, selector?: string, keepScroll = false) => {
+    // A name means the focused pane's area. The other panes hold other agents' composers, so
+    // they never stand in for one that is still loading.
     const areas = Array.from(doc.querySelectorAll<HTMLElement>(AREA_SELECTOR)).filter(
-      isWorkspaceElementVisible,
+      (element) =>
+        element.closest("[data-unfocused-pane]") === null && isWorkspaceElementVisible(element),
     );
     const area =
       name === "content"
@@ -322,6 +327,8 @@ export function createWorkspaceFocusController(doc: Document) {
     // A side chat reuses the main chat's area names and control labels, so focus stays in its chat.
     const pane = lost.closest("[data-side-chat-pane]");
     const inSameChat = (element: Element) => element.closest("[data-side-chat-pane]") === pane;
+    // Read now, as a removed control loses its ancestors before the next frame.
+    const inUnfocusedPane = lost.closest("[data-unfocused-pane]") !== null;
     const label = lost.getAttribute("aria-label");
     // Removal fires focusout while the row is still laid out, so its list and place are known.
     const list = scrollingAncestors(lost)[0];
@@ -341,6 +348,11 @@ export function createWorkspaceFocusController(doc: Document) {
         (isWorkspaceElementVisible(lost) && !lost.matches(":disabled"))
       )
         return;
+      // Answering in a pane does not focus it, so the next keys belong to the focused thread.
+      if (inUnfocusedPane) {
+        focus("content");
+        return;
+      }
       const remounted = Array.from(doc.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
         (element) =>
           inSameChat(element) &&
@@ -408,7 +420,12 @@ export function createWorkspaceFocusController(doc: Document) {
   const schedule = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      if (pending && focus(pending.area, pending.restore, pending.selector)) cancelRequest();
+      if (
+        pending &&
+        pending.ready?.() !== false &&
+        focus(pending.area, pending.restore, pending.selector)
+      )
+        cancelRequest();
     });
   };
   const request = (target: WorkspaceFocusTarget) => {
@@ -484,6 +501,9 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
         // The panel of a thread in its own window is in that window.
         const threadRef = parseScopedThreadKey(threadKey);
         const view = threadRef ? threadPopoutWindow(threadRef) : undefined;
+        // An unfocused split pane draws no panel, and asks for this itself when it takes focus.
+        const unfocusedPane = `[data-unfocused-pane="${CSS.escape(threadKey)}"]`;
+        if (document.querySelector(unfocusedPane)) continue;
         requestWorkspaceFocus({ area: "panel" }, view?.document);
       }
     }

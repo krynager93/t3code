@@ -521,6 +521,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
+    ...(settings.composerUsageMeterEnabled !== DEFAULT_UNIFIED_SETTINGS.composerUsageMeterEnabled
+      ? [gt`Show usage under the composer`]
+      : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
@@ -724,6 +727,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       language: DEFAULT_UNIFIED_SETTINGS.language,
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
+      composerUsageMeterEnabled: DEFAULT_UNIFIED_SETTINGS.composerUsageMeterEnabled,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
@@ -1188,6 +1192,32 @@ export function GeneralSettingsPanel() {
                 updateSettings({ usageLimitsShowUsed: Boolean(checked) })
               }
               aria-label={gt`Show usage consumed`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("composer-usage-meter")}
+          description={<T>Show usage limits and context used in a line under the message box.</T>}
+          resetAction={
+            settings.composerUsageMeterEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.composerUsageMeterEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset usage under the composer to default`}
+                onClick={() =>
+                  updateSettings({
+                    composerUsageMeterEnabled: DEFAULT_UNIFIED_SETTINGS.composerUsageMeterEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.composerUsageMeterEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ composerUsageMeterEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Show usage under the composer`}
             />
           }
         />

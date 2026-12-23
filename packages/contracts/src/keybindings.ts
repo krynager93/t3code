@@ -34,6 +34,18 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
 export type ModelPickerJumpKeybindingCommand =
   (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
+export const SPLIT_VIEW_KEYBINDING_COMMANDS = [
+  "splitView.splitRight",
+  "splitView.splitDown",
+  "splitView.closePane",
+  "splitView.focus.1",
+  "splitView.focus.2",
+  "splitView.focus.3",
+  "splitView.focus.4",
+  "splitView.focus.5",
+  "splitView.focus.6",
+] as const;
+
 const THREAD_KEYBINDING_COMMANDS = [
   "thread.stop",
   "thread.steerQueuedMessage",
@@ -64,6 +76,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
 export const STATIC_KEYBINDING_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
+  ...SPLIT_VIEW_KEYBINDING_COMMANDS,
   "sidebar.toggle",
   "navigation.back",
   "navigation.forward",

@@ -757,6 +757,16 @@ export function AppearanceScreen() {
               value={preferencesLoaded ? preferences.usageLimitsShowUsed : null}
               onChange={(usageLimitsShowUsed) => void savePreferences({ usageLimitsShowUsed })}
             />
+            <ToggleRow
+              title={m(msg("Show usage under the composer"))}
+              description={m(
+                msg("Show usage limits and context used in a line under the message box."),
+              )}
+              value={preferencesLoaded ? preferences.composerUsageMeterEnabled : null}
+              onChange={(composerUsageMeterEnabled) =>
+                void savePreferences({ composerUsageMeterEnabled })
+              }
+            />
           </GroupedSection>
         </>
       ) : null}

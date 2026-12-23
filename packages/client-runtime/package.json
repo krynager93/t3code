@@ -552,6 +552,10 @@
       "types": "./src/state/threadStatus.ts",
       "default": "./src/state/threadStatus.ts"
     },
+    "./state/thread-attention": {
+      "types": "./src/state/threadAttention.ts",
+      "default": "./src/state/threadAttention.ts"
+    },
     "./state/thread-list-environments": {
       "types": "./src/state/threadListEnvironments.ts",
       "default": "./src/state/threadListEnvironments.ts"
@@ -611,6 +615,14 @@
     "./state/context-window": {
       "types": "./src/state/contextWindow.ts",
       "default": "./src/state/contextWindow.ts"
+    },
+    "./state/usage-meter": {
+      "types": "./src/state/usageMeter.ts",
+      "default": "./src/state/usageMeter.ts"
+    },
+    "./state/split-layout": {
+      "types": "./src/state/splitLayout.ts",
+      "default": "./src/state/splitLayout.ts"
     },
     "./state/thread-subagents": {
       "types": "./src/state/threadSubagents.ts",

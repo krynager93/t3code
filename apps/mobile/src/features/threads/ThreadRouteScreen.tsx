@@ -138,6 +138,7 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
+import { useSidebarBesideContent } from "../layout/adaptive-workspace-context";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import type { InspectorContent } from "../layout/inspector-panes";
@@ -726,6 +727,7 @@ function ThreadRouteContent(
   const gt = useGT();
   const m = useMessages();
   const { layout, showInspector, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
+  const sidebarBesideContent = useSidebarBesideContent();
   const onReconnectEnvironment = useRetryEnvironment();
   const {
     selectedThread,
@@ -1669,6 +1671,7 @@ function ThreadRouteContent(
         }
         isCompacting={composer.isCompacting}
         compactBeforeSend={composer.compactBeforeSend}
+        contextWindow={composer.contextWindow}
         runlessWorkActive={composer.runlessWorkActive}
         extensionStatuses={composer.extensionStatuses}
         providerSubagentStatus={composer.providerSubagentStatus}
@@ -1713,6 +1716,7 @@ function ThreadRouteContent(
         }
         dispatchingMessageId={composer.dispatchingQueuedMessageId}
         layoutVariant={layout.variant}
+        attentionChips={!props.inspectorPresentation && !sidebarBesideContent}
         usesAutomaticContentInsets={usesNativeHeaderGlass}
         onOpenConnectionEditor={handleOpenConnectionEditor}
         onChangeDraftMessage={composer.onChangeDraftMessage}

@@ -13579,6 +13579,23 @@
   "b2ec7dff2dde1179": "Edytowanie wiadomości w kolejce",
   "3cf5edff32d8b019": "Odrzuć limity użycia",
   "3b83ac2c1d6ca9ae": "Limity użycia",
+  "07937f191225f79b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " konta"],
+        "many": [["count"], " kont"],
+        "one": [["count"], " konto"],
+        "other": [["count"], " kont"]
+      }
+    ]
+  ],
+  "c56ef41249d59a0b": [["label"], " ", ["percent"], "% wykorzystano"],
+  "55146249e1b2ea95": [["label"], " ", ["percent"], "% pozostało"],
+  "ae0bb36476993cda": ["Kontekst ", ["used"]],
+  "578324e02f2b8851": ["Kontekst ", ["used"], " / ", ["max"]],
+  "acb47060989eae0a": ["Użycie: ", ["summary"]],
   "bf0454a93bc145ac": "Wybierz datę i godzinę w przyszłości.",
   "77c421d90fa5745b": "Tryb uśpienia",
   "66f7a4348b77956c": "Wartość czasu trwania",
@@ -15319,6 +15336,8 @@
   "20102b1884591f73": "Brak agentów",
   "c3a48b9bbe9004ae": "Pokaż wykorzystane limity",
   "9fb5b0ab2b41bf4d": "Wypełniaj paski limitów od 0% do 100% wykorzystania zamiast zmniejszać pozostały limit.",
+  "193ee55819944e2f": "Pokaż zużycie pod polem wiadomości",
+  "ea8d7a882da03bf7": "Pokazuje limity użycia i wykorzystany kontekst w jednym wierszu pod polem wiadomości.",
   "e888395725d21116": [
     {
       "i": 1,

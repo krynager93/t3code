@@ -12353,6 +12353,21 @@
   "b2ec7dff2dde1179": "Editing queued message",
   "3cf5edff32d8b019": "Dismiss usage limits",
   "3b83ac2c1d6ca9ae": "Usage limits",
+  "07937f191225f79b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " account"],
+        "other": [["count"], " accounts"]
+      }
+    ]
+  ],
+  "c56ef41249d59a0b": [["label"], " ", ["percent"], "% used"],
+  "55146249e1b2ea95": [["label"], " ", ["percent"], "% left"],
+  "ae0bb36476993cda": ["Context ", ["used"]],
+  "578324e02f2b8851": ["Context ", ["used"], " / ", ["max"]],
+  "acb47060989eae0a": ["Usage: ", ["summary"]],
   "bf0454a93bc145ac": "Choose a date and time in the future.",
   "77c421d90fa5745b": "Snooze mode",
   "66f7a4348b77956c": "Duration amount",
@@ -13992,6 +14007,8 @@
   "20102b1884591f73": "No agents yet",
   "c3a48b9bbe9004ae": "Show usage consumed",
   "9fb5b0ab2b41bf4d": "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
+  "193ee55819944e2f": "Show usage under the composer",
+  "ea8d7a882da03bf7": "Show usage limits and context used in a line under the message box.",
   "e888395725d21116": [
     {
       "i": 1,

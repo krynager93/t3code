@@ -9,6 +9,7 @@ import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePrefere
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AdaptiveWorkspaceContext,
+  SidebarBesideContentContext,
   WorkspacePaneStateContext,
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -983,6 +984,7 @@ function AdaptiveWorkspaceLayoutContent(
     [actions, layout, nativeInspectorWidth, workspacePageWidth],
   );
   const sidebarToggleable = layout.usesSplitView && !primarySidebarPinned && !workspacePage;
+  const sidebarBesideContent = panes.primarySidebarVisible && !sidebarFloats;
   const paneState = useMemo(
     () => ({
       panes,
@@ -1009,16 +1011,18 @@ function AdaptiveWorkspaceLayoutContent(
       >
         <AdaptiveWorkspaceContext value={contextValue}>
           <WorkspacePaneStateContext value={paneState}>
-            <NativeWorkspaceInspectorContext
-              value={{
-                // Without a column the sheet shows it; the hidden native column must not mount it too.
-                content: fileInspector.supported ? workspaceInspector?.content : undefined,
-                visible: inspectorColumnTargetWidth > 0,
-              }}
-            >
-              {props.children}
-              {inspectorSheet}
-            </NativeWorkspaceInspectorContext>
+            <SidebarBesideContentContext value={sidebarBesideContent}>
+              <NativeWorkspaceInspectorContext
+                value={{
+                  // Without a column the sheet shows it; the hidden native column must not mount it too.
+                  content: fileInspector.supported ? workspaceInspector?.content : undefined,
+                  visible: inspectorColumnTargetWidth > 0,
+                }}
+              >
+                {props.children}
+                {inspectorSheet}
+              </NativeWorkspaceInspectorContext>
+            </SidebarBesideContentContext>
           </WorkspacePaneStateContext>
         </AdaptiveWorkspaceContext>
       </HomeListOptionsProvider>
@@ -1205,15 +1209,17 @@ function AdaptiveWorkspaceLayoutContent(
     >
       <AdaptiveWorkspaceContext value={contextValue}>
         <WorkspacePaneStateContext value={paneState}>
-          <WindowHingeContext value={windowHinge}>
-            {usesPresentationHost ? (
-              <WorkspaceColumnsRendererContext value={renderColumns}>
-                {props.children}
-              </WorkspaceColumnsRendererContext>
-            ) : (
-              renderColumns(props.children)
-            )}
-          </WindowHingeContext>
+          <SidebarBesideContentContext value={sidebarBesideContent}>
+            <WindowHingeContext value={windowHinge}>
+              {usesPresentationHost ? (
+                <WorkspaceColumnsRendererContext value={renderColumns}>
+                  {props.children}
+                </WorkspaceColumnsRendererContext>
+              ) : (
+                renderColumns(props.children)
+              )}
+            </WindowHingeContext>
+          </SidebarBesideContentContext>
         </WorkspacePaneStateContext>
       </AdaptiveWorkspaceContext>
     </HomeListOptionsProvider>

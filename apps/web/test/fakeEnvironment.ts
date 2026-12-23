@@ -243,8 +243,10 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  readonly archived?: true;
   readonly id: ThreadId;
   readonly title: string;
+  readonly tags?: OrchestrationV2ThreadShell["tags"];
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -291,6 +293,7 @@ const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSub
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const pendingRequest = thread.runtimeRequests?.find((request) => request.status === "pending");
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -302,6 +305,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     branch: "main",
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
+    ...(thread.tags === undefined ? {} : { tags: thread.tags }),
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
@@ -319,7 +323,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: pendingRequest
+      ? { id: pendingRequest.id, kind: pendingRequest.kind, createdAt: pendingRequest.createdAt }
+      : null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
@@ -327,7 +333,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     visibleItemCount: thread.items.length,
     createdAt: AT,
     updatedAt: AT,
-    archivedAt: null,
+    archivedAt: thread.archived ? AT : null,
     settledOverride: thread.olderSettled ? "settled" : null,
     settledAt: thread.olderSettled ? AT : null,
     lastVisitedAt: AT,
@@ -608,6 +614,7 @@ export function installFakeEnvironment(
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+    readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
@@ -628,7 +635,7 @@ export function installFakeEnvironment(
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
-    project,
+    { ...project, repositoryIdentity: options?.repositoryIdentity ?? null },
     ...(options?.extraProjects ?? []).map((extra) => ({
       ...project,
       ...extra,
@@ -668,6 +675,21 @@ export function installFakeEnvironment(
       publishSnapshots();
     },
   };
+}
+
+/** Replaces the served thread of the same id and streams it to the app. */
+export function updateServedThread(thread: FakeThread): void {
+  threads = threads.map((candidate) => (candidate.id === thread.id ? thread : candidate));
+  publishSnapshots();
+  const subscriber = threadSubscribers.get(thread.id);
+  if (!subscriber) throw new Error(`No subscription to ${thread.id}`);
+  Effect.runSync(
+    Queue.offer(subscriber, {
+      kind: "snapshot",
+      snapshotSequence: sequence,
+      projection: projectionOf(thread),
+    }),
+  );
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */

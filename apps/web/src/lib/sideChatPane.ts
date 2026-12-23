@@ -34,6 +34,8 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  /** Being on screen does not mark the thread read, so a finished one still says so. */
+  readonly keepUnread?: boolean;
 }
 
 /**

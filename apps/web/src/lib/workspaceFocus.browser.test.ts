@@ -151,6 +151,32 @@ describe("workspace area focus", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(own.composer.button));
   });
 
+  // The caret in another agent's composer sends the user's words to the wrong thread.
+  it("never puts focus in an unfocused split pane, though it comes first", async () => {
+    using fixture = setup();
+    const unfocused = fixture.append("<div data-side-chat-pane data-unfocused-pane></div>");
+    fixture.area("conversation", 1, unfocused);
+    fixture.area("composer", 2, unfocused);
+    const prompt = fixture.area("conversation", 1);
+    const composer = fixture.area("composer", 2);
+
+    fixture.controller.focus("composer");
+    expect(document.activeElement).toBe(composer.button);
+    composer.button.blur();
+    fixture.controller.focus("content");
+    expect(document.activeElement).toBe(composer.button);
+
+    prompt.button.focus();
+    prompt.button.remove();
+    await vi.waitFor(() => expect(document.activeElement).toBe(composer.button));
+
+    // The focused pane's own chat is still loading, or is in its own window.
+    composer.element.remove();
+    prompt.element.remove();
+    expect(fixture.controller.focus("composer")).toBe(false);
+    expect(fixture.controller.focus("content")).toBe(false);
+  });
+
   it("falls back to the main content when the whole area disappears", async () => {
     using fixture = setup();
     const composer = fixture.area("composer", 2);

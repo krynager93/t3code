@@ -274,6 +274,7 @@ const KEYBINDING_GROUPS = [
     prefixes: [
       "navigation",
       "sidebar",
+      "splitView",
       "rightPanel",
       "commandPalette",
       "filePicker",
@@ -576,6 +577,9 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.recent.next": msg("Recent Threads: Next"),
   "thread.recent.previous": msg("Recent Threads: Previous"),
   "sidebar.toggle": msg("Sidebar: Toggle"),
+  "splitView.splitRight": msg("Split View: Split Right"),
+  "splitView.splitDown": msg("Split View: Split Down"),
+  "splitView.closePane": msg("Split View: Close Pane"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),
   "terminal.toggle": msg("Terminal: Toggle"),
@@ -669,6 +673,9 @@ export function commandLabel(
   const raw = String(command);
   if (raw.startsWith("thread.jump.")) {
     return resolve(msg`Thread: Jump: ${{ n: raw.slice("thread.jump.".length) }}`);
+  }
+  if (raw.startsWith("splitView.focus.")) {
+    return resolve(msg`Split View: Focus Pane ${{ n: raw.slice("splitView.focus.".length) }}`);
   }
   if (raw.startsWith("modelPicker.jump.")) {
     return resolve(msg`Model Picker: Jump: ${{ n: raw.slice("modelPicker.jump.".length) }}`);

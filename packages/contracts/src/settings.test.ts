@@ -172,6 +172,15 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings composer usage meter", () => {
+  it("defaults to on and round-trips off", () => {
+    expect(decodeClientSettings({}).composerUsageMeterEnabled).toBe(true);
+    const off = decodeClientSettings({ composerUsageMeterEnabled: false });
+    expect(encodeClientSettings(off).composerUsageMeterEnabled).toBe(false);
+    expect(decodeClientSettings(encodeClientSettings(off)).composerUsageMeterEnabled).toBe(false);
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],

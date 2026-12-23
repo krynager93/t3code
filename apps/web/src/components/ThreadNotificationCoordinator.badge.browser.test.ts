@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -99,6 +99,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { useSplitViewStore } from "../splitViewStore";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
@@ -531,4 +532,41 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   );
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+});
+
+it.each([
+  { where: "its pane is on screen", onlyFocusedDrawn: false, route: "open", toasts: 0 },
+  { where: "only its chip is on screen", onlyFocusedDrawn: true, route: "open", toasts: 1 },
+  { where: "the split is not on screen", onlyFocusedDrawn: false, route: null, toasts: 1 },
+])("toasts $toasts times for a split's other thread when $where", async (scenario) => {
+  await using coordinator = setup();
+  await using stack = new AsyncDisposableStack();
+  stack.defer(() => useSplitViewStore.setState(useSplitViewStore.getInitialState()));
+  const environmentId = EnvironmentId.make("one");
+  const pane = (id: string) => ({
+    kind: "pane" as const,
+    id,
+    threadRef: { environmentId, threadId: ThreadId.make(id) },
+  });
+  useSplitViewStore.setState({
+    layout: {
+      root: {
+        kind: "split",
+        direction: "row",
+        sizes: [0.5, 0.5],
+        children: [pane("open"), pane("thread")],
+      },
+      focusedPaneId: "open",
+    },
+    onlyFocusedDrawn: scenario.onlyFocusedDrawn,
+  });
+  state.inApp = true;
+  state.mode = "notifications-and-sound";
+  focused = true;
+  coordinator.start();
+  if (scenario.route !== null) coordinator.openThread("one", scenario.route);
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(state.sound).toHaveBeenCalled());
+  expect(state.toast).toHaveBeenCalledTimes(scenario.toasts);
+  expect(TestNotification.sent).toHaveLength(0);
 });

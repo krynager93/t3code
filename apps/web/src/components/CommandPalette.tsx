@@ -69,6 +69,7 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  Columns2Icon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -79,6 +80,7 @@ import {
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
+  Rows2Icon,
   SettingsIcon,
   MonitorIcon,
   PinIcon,
@@ -88,11 +90,19 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  XIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
+import {
+  runSplitViewCommand,
+  SPLIT_VIEW_FOCUS_COMMANDS,
+  type SplitViewCommand,
+} from "./splitView/splitPaneActions";
+import { splitPanes } from "@t3tools/client-runtime/state/split-layout";
+import { useSplitViewStore } from "../splitViewStore";
 import {
   useDeferredValue,
   useEffect,
@@ -582,6 +592,8 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const splitLayout = useSplitViewStore((state) => state.layout);
+  const onlyFocusedPaneDrawn = useSplitViewStore((state) => state.onlyFocusedDrawn);
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -1920,6 +1932,57 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+
+  if (activeThread !== null && paletteRouteTarget?.kind === "server") {
+    const { threadRef } = paletteRouteTarget;
+    const panes = splitLayout === null ? [] : splitPanes(splitLayout);
+    const pushSplitViewItem = (
+      command: SplitViewCommand,
+      title: string,
+      icon: ReactNode,
+      searchTerms: ReadonlyArray<string>,
+    ) =>
+      actionItems.push({
+        kind: "action",
+        value: `action:${command}`,
+        searchTerms: ["split view", "pane", ...searchTerms],
+        title,
+        icon,
+        shortcutCommand: command,
+        shortcutContext: { splitViewOpen: panes.length > 1 },
+        run: async () => runSplitViewCommand(command, { routeRef: threadRef, router }, gt),
+      });
+    pushSplitViewItem(
+      "splitView.splitRight",
+      gt`Split right`,
+      <Columns2Icon className={ITEM_ICON_CLASS} />,
+      ["column", "side by side"],
+    );
+    pushSplitViewItem(
+      "splitView.splitDown",
+      gt`Split down`,
+      <Rows2Icon className={ITEM_ICON_CLASS} />,
+      ["row", "below"],
+    );
+    if (panes.length > 1) {
+      pushSplitViewItem(
+        "splitView.closePane",
+        gt`Close pane`,
+        <XIcon className={ITEM_ICON_CLASS} />,
+        ["unsplit"],
+      );
+      for (const [index, pane] of panes.entries()) {
+        const command = SPLIT_VIEW_FOCUS_COMMANDS[index];
+        if (!command || (onlyFocusedPaneDrawn && pane.threadRef === null)) continue;
+        pushSplitViewItem(
+          command,
+          gt`Focus pane ${{ number: index + 1 }}`,
+          <Columns2Icon className={ITEM_ICON_CLASS} />,
+          ["go to", "switch"],
+        );
+      }
+    }
+  }
 
   actionItems.push({
     kind: "action",

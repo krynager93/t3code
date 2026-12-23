@@ -249,6 +249,7 @@ import {
   ThreadComposer,
   type ThreadComposerProps,
 } from "./ThreadComposer";
+import { AttentionChipStrip, useAttentionChipStripHeight } from "./AttentionChipStrip";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
@@ -307,6 +308,7 @@ export interface ThreadDetailScreenProps {
   readonly isCompacting: boolean;
   /** Set while the next send compacts the thread first. */
   readonly compactBeforeSend?: ThreadComposerProps["compactBeforeSend"];
+  readonly contextWindow?: ThreadComposerProps["contextWindow"];
   readonly creationState:
     | {
         readonly kind: "preparing";
@@ -343,6 +345,8 @@ export interface ThreadDetailScreenProps {
   readonly dispatchingMessageId: MessageId | null;
   readonly serverConfig: T3ServerConfig | null;
   readonly layoutVariant?: LayoutVariant;
+  /** Shows other threads that need the user under the header, where no thread list sits beside it. */
+  readonly attentionChips?: boolean;
   readonly usesAutomaticContentInsets?: boolean;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
@@ -635,11 +639,18 @@ function ThreadDetailBody(
     }
   };
   const windowHeight = useWindowDimensions().height;
-  const navigationHeaderHeight = useBarOverlap();
+  const barOverlap = useBarOverlap();
+  const topOverlayHeight = useAttentionChipStripHeight(
+    props.attentionChips === true && props.showContent !== false
+      ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
+      : null,
+  );
+  const navigationHeaderHeight = barOverlap + topOverlayHeight;
   const [screenMetrics, setScreenMetrics] = useState<NativeLayoutMetrics | null>(null);
   const columnMetrics = useNativeColumnLayoutMetrics();
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
+  const contentSideInsets = deriveContentSideInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const childThreadInputs = useChildThreadInputs({
     environmentId: props.environmentId,
@@ -1840,7 +1851,8 @@ function ThreadDetailBody(
         (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP),
     contentMaxWidth,
     historyControls: props.historyControls,
-    contentSideInsets: deriveContentSideInsets(nativeMetrics),
+    contentSideInsets,
+    topOverlayHeight,
     layoutVariant,
     usesAutomaticContentInsets: props.usesAutomaticContentInsets,
     onHeaderMaterialVisibilityChange: props.onHeaderMaterialVisibilityChange,
@@ -1914,6 +1926,16 @@ function ThreadDetailBody(
       ) : (
         <View className="flex-1" />
       )}
+
+      {topOverlayHeight > 0 ? (
+        <AttentionChipStrip
+          key={`attention:${selectedThreadKey}`}
+          threadRef={{ environmentId: props.environmentId, threadId: props.selectedThread.id }}
+          top={barOverlap}
+          height={topOverlayHeight}
+          sideInsets={contentSideInsets}
+        />
+      ) : null}
 
       {showContent ? (
         <ThreadBrowserFloat
@@ -2293,6 +2315,7 @@ function ThreadDetailBody(
                         environmentLabel={props.environmentLabel}
                         selectedThread={props.selectedThread}
                         compactBeforeSend={props.compactBeforeSend ?? null}
+                        contextWindow={props.contextWindow ?? null}
                         hasCompactableConversation={
                           hasCompactableConversation && !props.isCompacting
                         }
