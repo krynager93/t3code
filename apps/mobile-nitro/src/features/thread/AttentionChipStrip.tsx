@@ -57,8 +57,8 @@ export function useAttentionChipStripHeight(threadRef: ScopedThreadRef | null): 
 }
 
 /**
- * apps/mobile's AttentionChipStrip: the other threads that are working or wait on the user. It
- * overlays the timeline, which pads its top by the height, so messages stay put when it comes and
+ * apps/mobile's AttentionChipStrip: the other threads that are working, stopped or wait on the
+ * user. It overlays the timeline, which pads its top by the height, so messages stay put when it comes and
  * goes. Render it outside the screen's KeyboardInset, which takes the first scroll view inside it
  * for the timeline and, on Android, a short child for the composer.
  */

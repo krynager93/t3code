@@ -1,8 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { deriveUsageMeter, type UsageMeterLevel } from "@t3tools/client-runtime/state/usage-meter";
+import {
+  alertsFirst,
+  resolveUsageMeter,
+  type UsageMeterLevel,
+} from "@t3tools/client-runtime/state/usage-meter";
 import type { ModelSelection, ServerProvider, UsageLimitSourceSnapshots } from "@t3tools/contracts";
-import { collectProviderUsageLimits, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { part, plural, useGT, useMessages } from "gt-react-native";
@@ -39,14 +43,14 @@ export function ComposerUsageMeter({
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const now = useNowMinuteMs(enabled === true);
   if (enabled !== true) return null;
-  const report = collectProviderUsageLimits(
-    selection.instanceId,
+  const { meter, hasLimits } = resolveUsageMeter({
+    instanceId: selection.instanceId,
+    model: selection.model,
     providers,
     sources,
+    contextWindow,
     now,
-    selection.model,
-  );
-  const meter = deriveUsageMeter({ report, contextWindow, now });
+  });
   if (meter === null) return null;
 
   const { accountCount, accountLabel, windows, nextResetAt, context } = meter;
@@ -88,11 +92,12 @@ export function ComposerUsageMeter({
           : gt`Context ${{ used }} / ${{ max: formatTokens(context.maxTokens, locale) }}`,
     });
   }
-  const summary = segments.map((segment) => segment.text).join(" · ");
+  const shown = alertsFirst(segments);
+  const summary = shown.map((segment) => segment.text).join(" · ");
 
   const line = (
     <Text numberOfLines={1} className="text-xs text-foreground-tertiary">
-      {segments.map((segment, index) => (
+      {shown.map((segment, index) => (
         <Text key={segment.key} className={LEVEL_CLASS[segment.level] || undefined}>
           {index > 0 ? " · " : ""}
           {segment.text}
@@ -100,7 +105,7 @@ export function ComposerUsageMeter({
       ))}
     </Text>
   );
-  if (report === null) return <View className="px-4 pt-1.5">{line}</View>;
+  if (!hasLimits) return <View className="px-4 pt-1.5">{line}</View>;
   return (
     <Pressable
       accessibilityRole="button"

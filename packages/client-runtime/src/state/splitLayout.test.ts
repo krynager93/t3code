@@ -61,12 +61,10 @@ describe("splitPane", () => {
     );
     expect(next).toEqual(
       layout(
-        branch(
-          "row",
-          [0.6, 0.4],
-          pane("a"),
-          branch("column", [0.5, 0.5], pane("b"), { kind: "pane", id: "c", threadRef: null }),
-        ),
+        branch("row", [0.6, 0.4], pane("a"), {
+          ...branch("column", [0.5, 0.5], pane("b"), { kind: "pane", id: "c", threadRef: null }),
+          id: "split:c",
+        }),
         "c",
       ),
     );

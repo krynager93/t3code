@@ -37,6 +37,7 @@ export type ModelPickerJumpKeybindingCommand =
 export const SPLIT_VIEW_KEYBINDING_COMMANDS = [
   "splitView.splitRight",
   "splitView.splitDown",
+  "splitView.toggleZoom",
   "splitView.closePane",
   "splitView.focus.1",
   "splitView.focus.2",

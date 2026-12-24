@@ -1,5 +1,14 @@
-import type { UsageLimitsReport } from "@t3tools/contracts";
-import { sortUsageWindows } from "@t3tools/shared/usageLimits";
+import type {
+  ProviderInstanceId,
+  ServerProvider,
+  UsageLimitSourceSnapshots,
+  UsageLimitsReport,
+} from "@t3tools/contracts";
+import {
+  collectProviderUsageLimits,
+  instanceUsageAccountId,
+  sortUsageWindows,
+} from "@t3tools/shared/usageLimits";
 
 import type { ContextWindowSnapshot } from "./contextWindow.ts";
 
@@ -34,6 +43,15 @@ export function usageMeterLevel(usedPercent: number | null): UsageMeterLevel {
   return usedPercent >= 80 ? "warn" : "normal";
 }
 
+const LEVEL_RANK: Record<UsageMeterLevel, number> = { critical: 0, warn: 1, normal: 2 };
+
+/** The line is cut at its end, so what is running out goes first. The rest keeps its order. */
+export function alertsFirst<S extends { readonly level: UsageMeterLevel }>(
+  segments: readonly S[],
+): S[] {
+  return [...segments].sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
+}
+
 /** The limit about to run out must stay visible, so the most used windows win a place. Ties keep the usual order. */
 function mostUsedWindows<W extends { readonly usedPercent: number }>(
   windows: readonly W[],
@@ -45,12 +63,35 @@ function mostUsedWindows<W extends { readonly usedPercent: number }>(
   return windows.filter((window) => shown.has(window));
 }
 
+/** The meter for a thread on `instanceId`, and whether there are limits to open. */
+export function resolveUsageMeter(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string | null;
+  readonly providers: readonly ServerProvider[];
+  readonly sources: UsageLimitSourceSnapshots;
+  readonly contextWindow: ContextWindowSnapshot | null;
+  readonly now: number;
+}): { readonly meter: UsageMeter | null; readonly hasLimits: boolean } {
+  const { instanceId, model, providers, sources, contextWindow, now } = input;
+  const report = collectProviderUsageLimits(instanceId, providers, sources, now, model);
+  const accountId =
+    report === null ? null : instanceUsageAccountId(instanceId, report, providers, sources);
+  return {
+    meter: deriveUsageMeter({ report, accountId, contextWindow, now }),
+    hasLimits: report !== null,
+  };
+}
+
 export function deriveUsageMeter(input: {
   readonly report: UsageLimitsReport | null;
+  /** The account the thread spends. Null when it can be any, which shows the freest one. */
+  readonly accountId?: string | null;
   readonly contextWindow: ContextWindowSnapshot | null;
   readonly now: number;
 }): UsageMeter | null {
+  const accountId = input.accountId ?? null;
   const candidates = (input.report?.accounts ?? [])
+    .filter((account) => accountId === null || account.id === accountId)
     .filter(({ limits }) => limits.unavailable === undefined && limits.needsUsageAccess !== true)
     .map((account) => ({
       account,

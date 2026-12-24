@@ -11,7 +11,7 @@ import { parseThreadKey, threadKey } from "./entities.ts";
 import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "./homeProjectScopes.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { filterVisibleThreadListThreads, nextSnoozeWakeAfter } from "./threadList.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveSnoozed, hasUnseenRunFailure } from "./threadSettled.ts";
 import { resolveThreadActivityTimestamp, toSortableTimestamp } from "./threadSort.ts";
 import {
   resolveThreadListRowStatus,
@@ -31,7 +31,10 @@ export function needsUser(status: ThreadListStatus): boolean {
 
 export function resolveAttentionThreads<
   T extends ThreadListRowStatusInput &
-    Pick<EnvironmentThreadShell, "latestUserMessageAt" | "latestRun" | "updatedAt"> & {
+    Pick<
+      EnvironmentThreadShell,
+      "latestUserMessageAt" | "latestRun" | "settledOverride" | "updatedAt"
+    > & {
       readonly environmentId: EnvironmentId;
       readonly id: ThreadId;
     },
@@ -40,11 +43,18 @@ export function resolveAttentionThreads<
   input: { readonly current: ScopedThreadRef | null; readonly limit: number },
 ): ReadonlyArray<AttentionThread<T>> {
   const currentKey = input.current === null ? null : threadKey(input.current);
-  const candidates: Array<AttentionThread<T> & { readonly activityMs: number }> = [];
+  const candidates: Array<
+    AttentionThread<T> & { readonly rank: number; readonly activityMs: number }
+  > = [];
   for (const thread of threads) {
     const status = resolveThreadListRowStatus(thread);
     const waitsOnUser = needsUser(status);
-    if (!waitsOnUser && status !== "working" && status !== "preparing") continue;
+    // Opening or settling the thread clears it, so a failure that nothing dates stays out.
+    const stopped =
+      (status === "failed" || status === "limited") &&
+      thread.settledOverride !== "settled" &&
+      hasUnseenRunFailure(thread);
+    if (!waitsOnUser && !stopped && status !== "working" && status !== "preparing") continue;
     if (threadKey({ environmentId: thread.environmentId, threadId: thread.id }) === currentKey) {
       continue;
     }
@@ -52,15 +62,13 @@ export function resolveAttentionThreads<
       thread,
       status,
       needsUser: waitsOnUser,
+      rank: waitsOnUser ? 0 : stopped ? 1 : 2,
       activityMs:
         toSortableTimestamp(resolveThreadActivityTimestamp(thread) ?? undefined) ??
         Number.NEGATIVE_INFINITY,
     });
   }
-  candidates.sort(
-    (left, right) =>
-      Number(right.needsUser) - Number(left.needsUser) || right.activityMs - left.activityMs,
-  );
+  candidates.sort((left, right) => left.rank - right.rank || right.activityMs - left.activityMs);
   return candidates
     .slice(0, input.limit)
     .map(({ thread, status, needsUser }) => ({ thread, status, needsUser }));

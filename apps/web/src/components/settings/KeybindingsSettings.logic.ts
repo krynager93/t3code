@@ -579,6 +579,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "sidebar.toggle": msg("Sidebar: Toggle"),
   "splitView.splitRight": msg("Split View: Split Right"),
   "splitView.splitDown": msg("Split View: Split Down"),
+  "splitView.toggleZoom": msg("Split View: Toggle Zoom"),
   "splitView.closePane": msg("Split View: Close Pane"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),

@@ -10,6 +10,7 @@ import type { SplitDirection, SplitPane } from "@t3tools/client-runtime/state/sp
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
+import { GitBranchIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -39,8 +40,10 @@ import { isThreadRouteSnapshotAuthoritative } from "../../threadRoutes";
 import ChatView from "../ChatView";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { useOpenThreadFamily } from "../ThreadRouteView";
+import { useThreadModel } from "../useThreadModel";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
+import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { SplitPaneHeader, type WindowEdges } from "./SplitPaneHeader";
 import { COMPOSER_EDITOR_SELECTOR } from "./splitPaneActions";
@@ -125,10 +128,13 @@ export function SplitThreadPane({
   number,
   edges,
   focused,
+  zoomed,
   focusedView,
   focusedTitle,
   shownThreads,
   onFocusThread,
+  onToggleZoom,
+  onNewThreadShown,
   onPickThread,
   onSplit,
   onClose,
@@ -137,12 +143,17 @@ export function SplitThreadPane({
   readonly number: number;
   readonly edges: WindowEdges;
   readonly focused: boolean;
+  readonly zoomed: boolean;
   /** The route's own view, which the focused pane shows; null while its thread loads. */
   readonly focusedView: ReactNode;
   /** The title of the route's thread, when it may be shown and `focusedView` does not show it. */
   readonly focusedTitle: string | null;
   readonly shownThreads: ReadonlyArray<ScopedThreadRef>;
   readonly onFocusThread: FocusThread;
+  /** Null while the window has no room for the other panes. */
+  readonly onToggleZoom: (() => void) | null;
+  /** The draft of a new thread for this pane is on screen, alone until it is sent. */
+  readonly onNewThreadShown: () => void;
   readonly onPickThread: (threadRef: ScopedThreadRef) => void;
   readonly onSplit: (direction: SplitDirection) => void;
   readonly onClose: () => void;
@@ -153,6 +164,7 @@ export function SplitThreadPane({
   const status = useSplitThreadStatus(thread);
   const poppedOut = useThreadPopout(threadRef) !== undefined;
   const title = thread?.title ?? (focused ? focusedTitle : null);
+  const headerTitle = focused && !poppedOut ? focusedTitle : title;
   return (
     <section
       aria-label={title === null ? gt`Pane ${{ number }}` : gt`Pane ${{ number }}: ${{ title }}`}
@@ -162,18 +174,27 @@ export function SplitThreadPane({
     >
       <SplitPaneHeader
         number={number}
-        title={focused && !poppedOut ? focusedTitle : title}
+        title={headerTitle}
+        // The full chat already shows them, as it does its title.
+        details={headerTitle === null || thread === null ? null : <PaneDetails thread={thread} />}
         status={status.label}
         focused={focused}
+        zoomed={zoomed}
         edges={edges}
         onFocus={() => {
           if (threadRef !== null) onFocusThread(threadRef);
         }}
+        onToggleZoom={threadRef === null || gone ? null : onToggleZoom}
         onSplit={onSplit}
         onClose={onClose}
       />
       {threadRef === null ? (
-        <SplitPanePicker paneId={pane.id} shownThreads={shownThreads} onPick={onPickThread} />
+        <SplitPanePicker
+          paneId={pane.id}
+          shownThreads={shownThreads}
+          onPick={onPickThread}
+          onNewThreadShown={onNewThreadShown}
+        />
       ) : poppedOut && thread !== null ? (
         <PoppedOutThreadState threadRef={threadRef} />
       ) : focused ? (
@@ -197,6 +218,22 @@ export function SplitThreadPane({
         />
       ) : null}
     </section>
+  );
+}
+
+/** The thread's branch and model, in panes with room for them beside the title. */
+function PaneDetails({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  const { modelLabel } = useThreadModel(thread);
+  return (
+    <span className="hidden min-w-0 max-w-1/2 shrink-0 items-center gap-2 text-xs text-muted-foreground @lg:flex">
+      {thread.branch ? (
+        <span className="flex min-w-0 items-center gap-1">
+          <GitBranchIcon className="size-3 shrink-0" aria-hidden />
+          <MiddleTruncate value={thread.branch} className="flex" />
+        </span>
+      ) : null}
+      {modelLabel ? <span className="max-w-40 shrink-0 truncate">{modelLabel}</span> : null}
+    </span>
   );
 }
 

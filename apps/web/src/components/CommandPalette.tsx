@@ -70,6 +70,8 @@ import {
   CheckIcon,
   ChevronRightIcon,
   Columns2Icon,
+  Maximize2Icon,
+  Minimize2Icon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -593,7 +595,8 @@ function OpenCommandPaletteDialog(props: {
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
   const splitLayout = useSplitViewStore((state) => state.layout);
-  const onlyFocusedPaneDrawn = useSplitViewStore((state) => state.onlyFocusedDrawn);
+  const splitTooSmall = useSplitViewStore((state) => state.tooSmall);
+  const splitZoomed = useSplitViewStore((state) => state.zoomed);
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -1965,6 +1968,18 @@ function OpenCommandPaletteDialog(props: {
       ["row", "below"],
     );
     if (panes.length > 1) {
+      if (!splitTooSmall) {
+        pushSplitViewItem(
+          "splitView.toggleZoom",
+          splitZoomed ? gt`Show all panes` : gt`Zoom pane`,
+          splitZoomed ? (
+            <Minimize2Icon className={ITEM_ICON_CLASS} />
+          ) : (
+            <Maximize2Icon className={ITEM_ICON_CLASS} />
+          ),
+          ["maximize", "restore", "full size"],
+        );
+      }
       pushSplitViewItem(
         "splitView.closePane",
         gt`Close pane`,
@@ -1973,7 +1988,7 @@ function OpenCommandPaletteDialog(props: {
       );
       for (const [index, pane] of panes.entries()) {
         const command = SPLIT_VIEW_FOCUS_COMMANDS[index];
-        if (!command || (onlyFocusedPaneDrawn && pane.threadRef === null)) continue;
+        if (!command || (splitTooSmall && pane.threadRef === null)) continue;
         pushSplitViewItem(
           command,
           gt`Focus pane ${{ number: index + 1 }}`,

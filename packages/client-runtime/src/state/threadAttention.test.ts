@@ -33,6 +33,11 @@ function shell(
 
 const approval = { hasPendingApprovals: true };
 const working = { remoteWorking: true };
+const stopped = (lastErrorClass?: string) =>
+  ({
+    runtime: { status: "failed", lastErrorClass },
+    latestRun: { status: "failed", completedAt: "2026-04-10T12:00:00.000Z" },
+  }) as unknown as Partial<EnvironmentThreadShell>;
 
 const ids = (result: ReturnType<typeof resolveAttentionThreads<EnvironmentThreadShell>>) =>
   result.map((entry) => entry.thread.id);
@@ -59,6 +64,8 @@ describe("resolveAttentionThreads", () => {
         // Later than 08:30Z only as text.
         shell("approval-offset", "2026-04-10T09:30:00.000+02:00", approval),
         shell("approval-new", "2026-04-10T08:30:00.000Z", approval),
+        shell("failed", "2026-04-10T07:00:00.000Z", stopped()),
+        shell("limited", "2026-04-10T06:00:00.000Z", stopped("usage_limit")),
       ],
       { current: null, limit: 10 },
     );
@@ -67,11 +74,26 @@ describe("resolveAttentionThreads", () => {
       "approval-new",
       "approval-old",
       "approval-offset",
+      "failed",
+      "limited",
       "working-new",
       "preparing-old",
     ]);
     expect(result[0]).toMatchObject({ status: "approval", needsUser: true });
-    expect(result[3]).toMatchObject({ status: "working", needsUser: false });
+    expect(result[3]).toMatchObject({ status: "failed", needsUser: false });
+    expect(result[4]).toMatchObject({ status: "limited", needsUser: false });
+    expect(result[5]).toMatchObject({ status: "working", needsUser: false });
+  });
+
+  it.each([
+    { cleared: "opened", patch: { lastVisitedAt: "2026-04-10T13:00:00.000Z" } },
+    { cleared: "settled", patch: { settledOverride: "settled" as const } },
+    { cleared: "undated", patch: { latestRun: null } },
+  ])("leaves out a stopped thread that was $cleared", ({ patch }) => {
+    const threads = [undefined, "usage_limit"].map((errorClass, index) =>
+      shell(`stopped-${index}`, "2026-04-10T12:00:00.000Z", { ...stopped(errorClass), ...patch }),
+    );
+    expect(resolveAttentionThreads(threads, { current: null, limit: 10 })).toEqual([]);
   });
 
   it("excludes only the current thread in its own environment", () => {

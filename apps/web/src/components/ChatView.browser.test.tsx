@@ -1520,7 +1520,7 @@ async function openSplitView(
   await using stack = new AsyncDisposableStack();
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   stack.defer(async () => {
-    useSplitViewStore.setState({ layout: null, closing: null });
+    useSplitViewStore.setState({ layout: null, closing: null, zoomed: false });
     useRightPanelStore.setState(useRightPanelStore.getInitialState());
     sessionStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
     localStorage.removeItem(SPLIT_LAYOUT_STORAGE_KEY);
@@ -1854,7 +1854,7 @@ it("split view: splitting adds a pane that offers other recent threads, and pick
   await userEvent.click(page.getByTestId("composer-editor"));
   await userEvent.keyboard("{Control>}\\{/Control}");
   const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
-  const choice = picker.getByRole("button");
+  const choice = picker.getByRole("listitem").getByRole("button");
   await expect.element(choice).toHaveFocus();
   await expect.element(choice.getByText(other.title)).toBeVisible();
   expect(app.pathname()).toBe(pathOf(left));
@@ -1937,6 +1937,51 @@ it("split view: a window too small for the panes shows the focused one and chips
   await chip.click();
   await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
   await expect.element(pane("right").getByText("Answer 0 for narrow-right.")).toBeVisible();
+});
+
+it("split view: zoom shows one pane with the others as chips, follows the focus, and ends on a split", async () => {
+  const [left, right] = ["zoom-left", "zoom-right"].map((name) => threadWithHistory(name, 1)) as [
+    FakeThread,
+    FakeThread,
+  ];
+  await using app = await openSplitView([left, right], sideBySide(left.id, right.id));
+  await expect.element(page.getByText("Answer 0 for zoom-right.")).toBeVisible();
+  const before = storedLayout();
+  const chips = page.getByRole("navigation", { name: "Other panes" });
+
+  await userEvent.click(page.getByTestId("composer-editor").first());
+  await userEvent.keyboard("{Control>}{Alt>}0{/Alt}{/Control}");
+  await vi.waitFor(() => expect(panes()).toHaveLength(1));
+  await chips.getByRole("button", { name: /zoom-right/ }).click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(right)));
+  await expect.element(pane("right").getByText("Answer 0 for zoom-right.")).toBeVisible();
+  expect(panes()).toHaveLength(1);
+
+  await pane("right").getByRole("button", { name: "Show all panes" }).click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(2));
+  expect(storedLayout().root).toEqual(before.root);
+
+  await pane("left").getByRole("button", { name: "Zoom pane" }).click();
+  await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(left)));
+  await vi.waitFor(() => expect(panes()).toHaveLength(1));
+  await pane("left").getByRole("button", { name: "Split right" }).click();
+  await vi.waitFor(() => expect(panes()).toHaveLength(3));
+});
+
+it("split view: a new thread started from an empty pane opens in that pane", async () => {
+  const left = threadWithHistory("new-left", 1);
+  const sent = threadWithHistory("new-sent", 1);
+  await using app = await openSplitView(
+    [left, sent],
+    row("left", paneOf("left", left.id), emptyPane("empty")),
+  );
+  const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
+  await picker.getByRole("button", { name: "New thread" }).click();
+  await vi.waitFor(() => expect(app.pathname()).toMatch(/^\/draft\//));
+  await vi.waitFor(() => expect(storedLayout().focusedPaneId).toBe("empty"));
+  // Sending replaces the draft's route with its thread's.
+  await app.router.navigate({ href: pathOf(sent), replace: true });
+  await vi.waitFor(() => expect(shownThreads()).toEqual([left.id, sent.id]));
 });
 
 it("split view: keeps the panes while the focused thread is in its own window", async () => {
@@ -2485,8 +2530,10 @@ it("split view: a shortcut acts once, on the pane it names, whichever pane has D
   (pane("b").getByTestId("composer-editor").element() as HTMLElement).focus();
 
   await userEvent.keyboard("{Control>}\\{/Control}");
-  const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
-  await expect.element(picker).toHaveFocus();
+  const newThread = page
+    .getByRole("region", { name: "Pick a thread for this pane" })
+    .getByRole("button", { name: "New thread" });
+  await expect.element(newThread).toHaveFocus();
   expect(shownThreads()).toEqual([a.id, null, b.id]);
   expect(app.pathname()).toBe(pathOf(a));
 
@@ -2500,9 +2547,9 @@ it("split view: a shortcut acts once, on the pane it names, whichever pane has D
   expect(readComposerDraftPrompt(refOf(a.id))).toBe("");
 
   await userEvent.keyboard("{Control>}{Alt>}2{/Alt}{/Control}");
-  await expect.element(picker).toHaveFocus();
+  await expect.element(newThread).toHaveFocus();
   await userEvent.keyboard("{Control>}{Alt>}6{/Alt}{/Control}");
-  await expect.element(picker).toHaveFocus();
+  await expect.element(newThread).toHaveFocus();
   expect(app.pathname()).toBe(pathOf(b));
 
   // The picker is what the user is in, so it closes and the agent beside it stays.
@@ -2650,14 +2697,16 @@ it("split view: palette commands act on the panes and leave focus where they put
 
   await run("Split down");
   await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, null, b.id]));
-  const picker = page.getByRole("region", { name: "Pick a thread for this pane" });
-  await expect.element(picker).toHaveFocus();
+  const newThread = page
+    .getByRole("region", { name: "Pick a thread for this pane" })
+    .getByRole("button", { name: "New thread" });
+  await expect.element(newThread).toHaveFocus();
 
   await run("Focus pane 3");
   await vi.waitFor(() => expect(app.pathname()).toBe(pathOf(b)));
   await expect.element(pane("right").getByTestId("composer-editor")).toHaveFocus();
   await run("Focus pane 2");
-  await expect.element(picker).toHaveFocus();
+  await expect.element(newThread).toHaveFocus();
   await run("Close pane");
   await vi.waitFor(() => expect(shownThreads()).toEqual([a.id, b.id]));
   await expect.element(pane("right").getByTestId("composer-editor")).toHaveFocus();

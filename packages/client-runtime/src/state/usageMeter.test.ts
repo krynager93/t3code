@@ -1,9 +1,15 @@
-import type { UsageLimitsReport } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  UsageLimitSourceId,
+  type ServerProvider,
+  type UsageLimitsReport,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ContextWindowSnapshot } from "./contextWindow.ts";
-import { deriveUsageMeter, usageMeterLevel } from "./usageMeter.ts";
+import { alertsFirst, deriveUsageMeter, resolveUsageMeter, usageMeterLevel } from "./usageMeter.ts";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
 const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + ms));
@@ -197,4 +203,77 @@ describe("deriveUsageMeter", () => {
   it("nothing", () => {
     expect(deriveUsageMeter({ report: null, contextWindow: null, now: NOW })).toBeNull();
   });
+});
+
+describe("resolveUsageMeter", () => {
+  const driver = ProviderDriverKind.make("codex");
+  const login = (id: string, email: string, usedPercent: number, checkedAt = at(0)) =>
+    ({
+      instanceId: ProviderInstanceId.make(id),
+      driver,
+      displayName: id,
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated", email },
+      models: [],
+      slashCommands: [],
+      usageLimits: { checkedAt, windows: [window("5h", "5h", usedPercent)] },
+    }) as unknown as ServerProvider;
+  const resolve = (
+    providers: ReadonlyArray<ServerProvider>,
+    sources: Parameters<typeof resolveUsageMeter>[0]["sources"] = [],
+  ) =>
+    resolveUsageMeter({
+      instanceId: ProviderInstanceId.make("work"),
+      model: null,
+      providers,
+      sources,
+      contextWindow: null,
+      now: NOW,
+    }).meter;
+  const free = login("home", "home@example.com", 5);
+
+  it("shows the thread's own login, not a freer one", () => {
+    const meter = resolve([free, login("work", "work@example.com", 100)]);
+    expect(meter?.accountCount).toBe(1);
+    expect(meter?.accountLabel).toBe("work [work]");
+    expect(meter?.windows).toMatchObject([{ usedPercent: 100, level: "critical" }]);
+  });
+
+  it("finds the thread's login under another instance's fresher reading", () => {
+    const work = login("work", "work@example.com", 60);
+    const meter = resolve([free, work, login("work-2", "work@example.com", 90, at(HOUR))]);
+    expect(meter?.accountCount).toBe(1);
+    expect(meter?.windows).toMatchObject([{ usedPercent: 90 }]);
+  });
+
+  it("keeps the freest account when a hub picks one per request", () => {
+    const origin = "http://hub:8317";
+    const work = login("work", "work@example.com", 100);
+    const meter = resolve(
+      [{ ...work, auth: { ...work.auth, endpoint: origin } }],
+      [
+        {
+          id: UsageLimitSourceId.make("hub"),
+          kind: "cliproxy",
+          label: "Hub",
+          origin,
+          checkedAt: at(0),
+          accounts: [90, 30].map((used) => ({
+            id: `account-${used}`,
+            driver,
+            usageLimits: { checkedAt: at(0), windows: [window("5h", "5h", used)] },
+          })),
+        },
+      ],
+    );
+    expect(meter?.accountCount).toBe(2);
+    expect(meter?.windows).toMatchObject([{ usedPercent: 30 }]);
+  });
+});
+
+it("puts what is running out first and keeps the rest in order", () => {
+  const levels = ["normal", "warn", "normal", "critical"] as const;
+  const segments = levels.map((level, key) => ({ key, level }));
+  expect(alertsFirst(segments).map(({ key }) => key)).toEqual([3, 1, 0, 2]);
 });

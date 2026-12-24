@@ -26,6 +26,7 @@ describe("KeybindingsSettings.logic", () => {
     expect(SPLIT_VIEW_KEYBINDING_COMMANDS.map((command) => commandLabel(command))).toEqual([
       "Split View: Split Right",
       "Split View: Split Down",
+      "Split View: Toggle Zoom",
       "Split View: Close Pane",
       ...[1, 2, 3, 4, 5, 6].map((n) => `Split View: Focus Pane ${n}`),
     ]);

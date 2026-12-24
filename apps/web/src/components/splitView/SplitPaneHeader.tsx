@@ -1,6 +1,6 @@
 import type { SplitDirection } from "@t3tools/client-runtime/state/split-layout";
 import { useGT } from "gt-react";
-import { Columns2Icon, Rows2Icon, XIcon } from "lucide-react";
+import { Columns2Icon, Maximize2Icon, Minimize2Icon, Rows2Icon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { isElectron } from "../../env";
@@ -30,27 +30,34 @@ export function splitBarClassName({ top, left, right }: WindowEdges) {
 export function SplitPaneHeader({
   number,
   title,
+  details,
   status,
   focused,
+  zoomed,
   edges,
   onFocus,
+  onToggleZoom,
   onSplit,
   onClose,
 }: {
   readonly number: number;
   /** Null when the pane already shows its title, or must not. */
   readonly title: string | null;
+  readonly details: ReactNode;
   readonly status: ReactNode;
   readonly focused: boolean;
+  readonly zoomed: boolean;
   readonly edges: WindowEdges;
   readonly onFocus: () => void;
+  /** Null when the pane can't be zoomed. */
+  readonly onToggleZoom: (() => void) | null;
   readonly onSplit: (direction: SplitDirection) => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const movesWindow = isElectron && edges.top;
   return (
-    <div className={splitBarClassName(edges)}>
+    <div className={cn(splitBarClassName(edges), "@container")}>
       <SplitPaneNumber number={number} focused={focused} />
       {title === null ? null : (
         <button
@@ -68,12 +75,18 @@ export function SplitPaneHeader({
       {title === null || movesWindow ? (
         <div className={cn("h-full min-w-4 flex-1", movesWindow && "drag-region")} />
       ) : null}
+      {details}
       {status === null ? null : (
         <span className="flex shrink-0 whitespace-nowrap text-xs" data-testid="split-pane-status">
           {status}
         </span>
       )}
       <div className="flex shrink-0 items-center">
+        {onToggleZoom === null ? null : (
+          <HeaderButton label={zoomed ? gt`Show all panes` : gt`Zoom pane`} onClick={onToggleZoom}>
+            {zoomed ? <Minimize2Icon /> : <Maximize2Icon />}
+          </HeaderButton>
+        )}
         <HeaderButton label={gt`Split right`} onClick={() => onSplit("row")}>
           <Columns2Icon />
         </HeaderButton>

@@ -1266,3 +1266,36 @@ export function collectProviderUsageLimits(
   }
   return { createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)), accounts, notices };
 }
+
+/**
+ * The report entry for the one login an instance spends, or null when a hub picks the account per
+ * request or the login is not in the report. The report keeps one entry per login, so the entry
+ * can carry another instance's id or a hub's.
+ */
+export function instanceUsageAccountId(
+  instanceId: ProviderInstanceId,
+  report: UsageLimitsReport,
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+): string | null {
+  const selected = providers.find((provider) => provider.instanceId === instanceId);
+  if (!selected || instanceHubs(selected, sources).length > 0) return null;
+  const resolveKey = accountKeyResolver([
+    ...providers.filter((provider) => provider.enabled).map(nativeReport),
+    ...sources.flatMap((source) => source.accounts),
+  ]);
+  const key = resolveKey(nativeReport(selected));
+  const ids = new Set<string>([instanceId]);
+  if (key !== null) {
+    for (const provider of providers) {
+      if (resolveKey(nativeReport(provider)) === key) ids.add(provider.instanceId);
+    }
+    for (const source of sources) {
+      for (const account of source.accounts) {
+        if (resolveKey(account) === key) ids.add(`${source.id}:${account.id}`);
+      }
+    }
+  }
+  const entries = report.accounts.filter((account) => ids.has(account.id));
+  return (entries.find(({ limits }) => limitsNotice(limits) === null) ?? entries[0])?.id ?? null;
+}

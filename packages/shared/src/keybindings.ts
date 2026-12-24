@@ -80,6 +80,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
     command: "splitView.closePane",
     when: "splitViewOpen && !terminalFocus && isWeb",
   },
+  { key: "mod+alt+0", command: "splitView.toggleZoom", when: "splitViewOpen" },
   ...([1, 2, 3, 4, 5, 6] as const).map((pane) => ({
     key: `mod+alt+${pane}`,
     command: `splitView.focus.${pane}` as const,

@@ -1,6 +1,7 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import {
-  deriveUsageMeter,
+  alertsFirst,
+  resolveUsageMeter,
   type UsageMeter,
   type UsageMeterLevel,
 } from "@t3tools/client-runtime/state/usage-meter";
@@ -10,7 +11,7 @@ import type {
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { collectProviderUsageLimits, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { part, plural, useGT, useMessages } from "gt-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -18,6 +19,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const LEVEL_CLASS: Record<UsageMeterLevel, string> = {
   normal: "",
@@ -27,11 +29,13 @@ const LEVEL_CLASS: Record<UsageMeterLevel, string> = {
 
 export function ComposerUsageMeter({
   meter,
+  now,
   showUsed,
   timestampFormat,
   onOpen,
 }: {
   readonly meter: UsageMeter | null;
+  readonly now: number;
   readonly showUsed: boolean;
   readonly timestampFormat: TimestampFormat;
   readonly onOpen: (() => void) | undefined;
@@ -39,7 +43,6 @@ export function ComposerUsageMeter({
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
-  const nowMinute = useNowMinute();
   if (meter === null) return null;
 
   const { accountCount, accountLabel, windows, nextResetAt, context } = meter;
@@ -68,13 +71,7 @@ export function ComposerUsageMeter({
     nextResetAt === null
       ? null
       : gt`resets ${{
-          time: formatUpcomingTimestamp(
-            nextResetAt,
-            timestampFormat,
-            Date.parse(`${nowMinute}:00Z`),
-            undefined,
-            m,
-          ),
+          time: formatUpcomingTimestamp(nextResetAt, timestampFormat, now, undefined, m),
         }}`;
   const contextText =
     context === null
@@ -83,14 +80,14 @@ export function ComposerUsageMeter({
         ? gt`Context ${{ used: formatContextWindowTokens(context.usedTokens, locale) }}`
         : gt`Context ${{ used: formatContextWindowTokens(context.usedTokens, locale) }} / ${{ max: formatContextWindowTokens(context.maxTokens, locale) }}`;
 
-  const segments = [
+  const segments = alertsFirst([
     ...(account ? [{ key: "account", level: "normal" as const, text: account }] : []),
     ...windowParts.map(({ id, level, text }) => ({ key: id, level, text })),
     ...(reset ? [{ key: "reset", level: "normal" as const, text: reset }] : []),
     ...(contextText && context
       ? [{ key: "context", level: context.level, text: contextText }]
       : []),
-  ];
+  ]);
   const summary = segments.map((segment) => segment.text).join(" · ");
   const className =
     "block w-full truncate whitespace-nowrap px-1 text-start text-xs text-muted-foreground";
@@ -103,23 +100,27 @@ export function ComposerUsageMeter({
     </span>
   ));
 
-  if (onOpen === undefined) {
-    return (
-      <div data-slot="composer-usage-meter" className={className}>
-        {content}
-      </div>
-    );
-  }
   return (
-    <button
-      type="button"
-      data-slot="composer-usage-meter"
-      aria-label={gt`Usage: ${{ summary }}`}
-      className={`${className} cursor-pointer hover:text-foreground`}
-      onClick={onOpen}
-    >
-      {content}
-    </button>
+    <SharedTooltipTrigger
+      label={summary}
+      render={
+        onOpen === undefined ? (
+          <div data-slot="composer-usage-meter" className={className}>
+            {content}
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-slot="composer-usage-meter"
+            aria-label={gt`Usage: ${{ summary }}`}
+            className={`${className} cursor-pointer hover:text-foreground`}
+            onClick={onOpen}
+          >
+            {content}
+          </button>
+        )
+      }
+    />
   );
 }
 
@@ -146,14 +147,21 @@ export function ComposerUsageMeterLine({
   const nowMinute = useNowMinute();
   if (!enabled || providerInstanceId === null) return null;
   const now = Date.parse(`${nowMinute}:00Z`);
-  const report = collectProviderUsageLimits(providerInstanceId, providers, sources, now, model);
-  const meter = deriveUsageMeter({ report, contextWindow, now });
+  const { meter, hasLimits } = resolveUsageMeter({
+    instanceId: providerInstanceId,
+    model,
+    providers,
+    sources,
+    contextWindow,
+    now,
+  });
   return (
     <ComposerUsageMeter
       meter={meter}
+      now={now}
       showUsed={showUsed}
       timestampFormat={timestampFormat}
-      onOpen={report === null ? undefined : onOpen}
+      onOpen={hasLimits ? onOpen : undefined}
     />
   );
 }
