@@ -34,6 +34,17 @@ export function usageMeterLevel(usedPercent: number | null): UsageMeterLevel {
   return usedPercent >= 80 ? "warn" : "normal";
 }
 
+/** The limit about to run out must stay visible, so the most used windows win a place. Ties keep the usual order. */
+function mostUsedWindows<W extends { readonly usedPercent: number }>(
+  windows: readonly W[],
+): readonly W[] {
+  if (windows.length <= MAX_WINDOWS) return windows;
+  const shown = new Set(
+    [...windows].sort((a, b) => b.usedPercent - a.usedPercent).slice(0, MAX_WINDOWS),
+  );
+  return windows.filter((window) => shown.has(window));
+}
+
 export function deriveUsageMeter(input: {
   readonly report: UsageLimitsReport | null;
   readonly contextWindow: ContextWindowSnapshot | null;
@@ -55,7 +66,7 @@ export function deriveUsageMeter(input: {
       chosenScore = score;
     }
   }
-  const windows = (chosen?.windows ?? []).slice(0, MAX_WINDOWS);
+  const windows = mostUsedWindows(chosen?.windows ?? []);
 
   let nextReset: { readonly at: string; readonly time: number } | null = null;
   for (const { resetsAt } of windows) {
