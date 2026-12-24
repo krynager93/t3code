@@ -1,8 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { projectionContextWindow } from "@t3tools/client-runtime/state/context-window";
-import { deriveUsageMeter, type UsageMeterLevel } from "@t3tools/client-runtime/state/usage-meter";
+import {
+  alertsFirst,
+  resolveUsageMeter,
+  type UsageMeterLevel,
+} from "@t3tools/client-runtime/state/usage-meter";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { collectProviderUsageLimits, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { msg, part, plural } from "gt-i18n";
@@ -51,14 +55,14 @@ function UsageMeterLine(props: {
           }),
   );
   if (selection === null || config === null) return null;
-  const report = collectProviderUsageLimits(
-    selection.instanceId,
-    config.providers,
-    config.usageLimitSources ?? [],
+  const { meter, hasLimits } = resolveUsageMeter({
+    instanceId: selection.instanceId,
+    model: selection.model,
+    providers: config.providers,
+    sources: config.usageLimitSources ?? [],
+    contextWindow,
     now,
-    selection.model,
-  );
-  const meter = deriveUsageMeter({ report, contextWindow, now });
+  });
   if (meter === null) return null;
 
   const levelColor: Record<UsageMeterLevel, string> = {
@@ -110,7 +114,7 @@ function UsageMeterLine(props: {
 
   const line = (
     <View layout={{ flexDirection: "row", overflow: "hidden" }}>
-      {segments.map((segment, index) => (
+      {alertsFirst(segments).map((segment, index) => (
         <Text
           key={segment.key}
           fontSize={12}
@@ -124,7 +128,7 @@ function UsageMeterLine(props: {
     </View>
   );
   const layout = { paddingLeft: 16, paddingRight: 16, paddingTop: 6 };
-  if (report === null) return <View layout={layout}>{line}</View>;
+  if (!hasLimits) return <View layout={layout}>{line}</View>;
   return (
     <Pressable onPress={props.onOpen} layout={layout}>
       {line}

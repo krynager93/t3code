@@ -33,8 +33,8 @@ export function useAttentionChipStripHeight(threadRef: ScopedThreadRef | null): 
 }
 
 /**
- * The other threads that are working or wait on the user, above a thread on a phone. It overlays
- * the feed, which insets its top by the height, so messages stay put when it comes and goes.
+ * The other threads that are working, stopped or wait on the user, above a thread on a phone. It
+ * overlays the feed, which insets its top by the height, so messages stay put when it comes and goes.
  */
 export function AttentionChipStrip(props: {
   readonly threadRef: ScopedThreadRef;

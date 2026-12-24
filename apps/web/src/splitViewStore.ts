@@ -1,5 +1,6 @@
 import {
   closePane,
+  focusPane,
   reconcileSplitLayout,
   singlePaneLayout,
   SplitLayoutSchema,
@@ -43,7 +44,9 @@ interface SplitViewState {
    */
   readonly closing: { readonly paneId: string; readonly target: ScopedThreadRef } | null;
   /** The window is too small for the panes, so an open split draws only the focused one. */
-  readonly onlyFocusedDrawn: boolean;
+  readonly tooSmall: boolean;
+  /** The user gave the focused pane the whole split. */
+  readonly zoomed: boolean;
 }
 
 /**
@@ -53,11 +56,15 @@ interface SplitViewState {
 export const useSplitViewStore = create<SplitViewState>(() => ({
   layout: readStoredSplitLayout(),
   closing: null,
-  onlyFocusedDrawn: false,
+  tooSmall: false,
+  zoomed: false,
 }));
 
 export const selectSplitViewOpen = (state: SplitViewState): boolean =>
   state.layout !== null && splitPanes(state.layout).length > 1;
+
+/** The split draws its focused pane alone, with the others as chips above it. */
+const selectOnlyFocusedDrawn = (state: SplitViewState): boolean => state.tooSmall || state.zoomed;
 
 const layoutHasThread = (layout: SplitLayout, threadRef: ScopedThreadRef | null) =>
   threadRef !== null &&
@@ -76,12 +83,14 @@ export function isShownInSplit(threadRef: ScopedThreadRef | null): boolean {
 
 /** Whether `threadRef` has a pane on screen while a split is shown, not just a chip. */
 export function isDrawnInSplit(threadRef: ScopedThreadRef): boolean {
-  return !useSplitViewStore.getState().onlyFocusedDrawn && isShownInSplit(threadRef);
+  return !selectOnlyFocusedDrawn(useSplitViewStore.getState()) && isShownInSplit(threadRef);
 }
 
 function storeSplitLayout(layout: SplitLayout) {
-  if (useSplitViewStore.getState().layout === layout) return;
-  useSplitViewStore.setState({ layout, closing: null });
+  const state = useSplitViewStore.getState();
+  if (state.layout === layout) return;
+  const zoomed = state.zoomed && splitPanes(layout).length > 1;
+  useSplitViewStore.setState({ layout, closing: null, zoomed });
   try {
     const encoded = encodeSplitLayout(layout);
     sessionStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, encoded);
@@ -110,6 +119,15 @@ export function updateSplitLayout(
   update: (layout: SplitLayout) => SplitLayout,
 ) {
   storeSplitLayout(update(readSplitLayout(routeRef)));
+}
+
+/**
+ * Makes `paneId` take the thread a draft on screen becomes. Call it once the route is the draft:
+ * at a thread's route the layout follows that thread instead.
+ */
+export function awaitThreadInPane(paneId: string) {
+  const { layout } = useSplitViewStore.getState();
+  if (layout !== null) storeSplitLayout(focusPane(layout, paneId));
 }
 
 /** Closes the focused pane once the route reaches `target`. Returns the way to call that off. */

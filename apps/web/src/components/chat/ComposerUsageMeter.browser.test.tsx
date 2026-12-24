@@ -7,6 +7,8 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { ComposerUsageMeter } from "./ComposerUsageMeter";
 
+const NOW = Date.parse("2026-12-21T12:00:00.000Z");
+
 const meter: UsageMeter = {
   accountLabel: "Claude",
   accountCount: 1,
@@ -22,6 +24,7 @@ it("shows remaining percent, the next reset and context", async () => {
   await using screen = await render(
     <ComposerUsageMeter
       meter={meter}
+      now={NOW}
       showUsed={false}
       timestampFormat="locale"
       onOpen={undefined}
@@ -35,7 +38,13 @@ it("shows remaining percent, the next reset and context", async () => {
 
 it("shows used percent when asked", async () => {
   await using screen = await render(
-    <ComposerUsageMeter meter={meter} showUsed timestampFormat="locale" onOpen={undefined} />,
+    <ComposerUsageMeter
+      meter={meter}
+      now={NOW}
+      showUsed
+      timestampFormat="locale"
+      onOpen={undefined}
+    />,
   );
   expect(screen.container.textContent).toContain("Session 42% used");
 });
@@ -43,6 +52,7 @@ it("shows used percent when asked", async () => {
 it("marks a critical window and prefixes multiple accounts", async () => {
   await using screen = await render(
     <ComposerUsageMeter
+      now={NOW}
       meter={{
         ...meter,
         accountLabel: null,
@@ -56,7 +66,7 @@ it("marks a critical window and prefixes multiple accounts", async () => {
       onOpen={undefined}
     />,
   );
-  expect(screen.container.textContent).toBe("2 accounts · Session 3% left");
+  expect(screen.container.textContent).toBe("Session 3% left · 2 accounts");
   expect(screen.container.querySelector('[data-level="critical"]')?.textContent).toBe(
     "Session 3% left",
   );
@@ -65,6 +75,7 @@ it("marks a critical window and prefixes multiple accounts", async () => {
 it("shows context alone, without max", async () => {
   await using screen = await render(
     <ComposerUsageMeter
+      now={NOW}
       meter={{
         ...meter,
         accountLabel: null,
@@ -85,6 +96,7 @@ it("renders nothing without a meter", async () => {
   await using screen = await render(
     <ComposerUsageMeter
       meter={null}
+      now={NOW}
       showUsed={false}
       timestampFormat="locale"
       onOpen={undefined}
@@ -99,6 +111,7 @@ it("opens on click when it can, and is plain text when it cannot", async () => {
     await using screen = await render(
       <ComposerUsageMeter
         meter={meter}
+        now={NOW}
         showUsed={false}
         timestampFormat="locale"
         onOpen={onOpen}
@@ -111,6 +124,7 @@ it("opens on click when it can, and is plain text when it cannot", async () => {
   await using plain = await render(
     <ComposerUsageMeter
       meter={meter}
+      now={NOW}
       showUsed={false}
       timestampFormat="locale"
       onOpen={undefined}

@@ -68,6 +68,9 @@ export function runSplitViewCommand(
         gt,
       );
       return;
+    case "splitView.toggleZoom":
+      if (splitPanes(layout).length > 1) toggleSplitZoom();
+      return;
     case "splitView.closePane":
       if (splitPanes(layout).length > 1) {
         closePaneAndFollow({ ...window, paneId: currentPaneId(layout) });
@@ -76,6 +79,12 @@ export function runSplitViewCommand(
     default:
       focusSplitPane(layout, SPLIT_VIEW_FOCUS_COMMANDS.indexOf(command), window.router);
   }
+}
+
+/** Without room for the panes the focused one is alone already, and stays so. */
+export function toggleSplitZoom() {
+  const { tooSmall, zoomed } = useSplitViewStore.getState();
+  if (!tooSmall) useSplitViewStore.setState({ zoomed: !zoomed });
 }
 
 /** The empty pane the user is in, which the route can't focus, or else the focused pane. */
@@ -94,7 +103,8 @@ function focusSplitPane(layout: SplitLayout, index: number, router: AnyRouter) {
   const { id, threadRef } = pane;
   if (threadRef === null) {
     // Without a picker on screen the request would wait for one.
-    if (!useSplitViewStore.getState().onlyFocusedDrawn) {
+    if (!useSplitViewStore.getState().tooSmall) {
+      useSplitViewStore.setState({ zoomed: false });
       requestWorkspaceFocus({ area: splitPickerArea(id) });
     }
     return;
@@ -199,6 +209,7 @@ export function splitPaneOrExplain(
     return null;
   }
   updateSplitLayout(routeRef, () => next);
+  useSplitViewStore.setState({ zoomed: false });
   if (threadRef === null) requestWorkspaceFocus({ area: splitPickerArea(newId) });
   return newId;
 }

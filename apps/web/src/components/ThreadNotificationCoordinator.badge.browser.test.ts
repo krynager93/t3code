@@ -535,9 +535,9 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
 });
 
 it.each([
-  { where: "its pane is on screen", onlyFocusedDrawn: false, route: "open", toasts: 0 },
-  { where: "only its chip is on screen", onlyFocusedDrawn: true, route: "open", toasts: 1 },
-  { where: "the split is not on screen", onlyFocusedDrawn: false, route: null, toasts: 1 },
+  { where: "its pane is on screen", tooSmall: false, route: "open", toasts: 0 },
+  { where: "only its chip is on screen", tooSmall: true, route: "open", toasts: 1 },
+  { where: "the split is not on screen", tooSmall: false, route: null, toasts: 1 },
 ])("toasts $toasts times for a split's other thread when $where", async (scenario) => {
   await using coordinator = setup();
   await using stack = new AsyncDisposableStack();
@@ -558,7 +558,7 @@ it.each([
       },
       focusedPaneId: "open",
     },
-    onlyFocusedDrawn: scenario.onlyFocusedDrawn,
+    tooSmall: scenario.tooSmall,
   });
   state.inApp = true;
   state.mode = "notifications-and-sound";

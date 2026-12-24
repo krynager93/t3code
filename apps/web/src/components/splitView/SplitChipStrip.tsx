@@ -16,7 +16,7 @@ export interface NumberedPane {
   readonly number: number;
 }
 
-/** Stands in for the panes that a window too small for the layout leaves out. */
+/** Stands in for the panes left out while the focused one is drawn alone. */
 export function SplitChipStrip({
   panes,
   onFocusThread,
@@ -65,10 +65,7 @@ function SplitChip({
       : gone
         ? gt`This thread is no longer there.`
         : gt`Loading the thread…`);
-  const className = cn(
-    "flex h-8 min-w-28 max-w-60 items-center gap-1.5 rounded-md px-1.5 text-xs",
-    status.needsUser ? "ring-2 ring-inset ring-warning" : "ring-1 ring-inset ring-border",
-  );
+  const contentClassName = "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5";
   const content = (
     <>
       <SplitPaneNumber number={number} focused={false} />
@@ -78,25 +75,30 @@ function SplitChip({
       {status.label === null ? null : <span className="flex shrink-0">{status.label}</span>}
     </>
   );
-  return threadRef === null || gone ? (
-    <span className={cn(className, "pr-1 text-muted-foreground")}>
-      {content}
-      <span className="ml-auto flex">
-        <Button variant="ghost" size="icon-xs" aria-label={gt`Close pane`} onClick={onClose}>
-          <XIcon />
-        </Button>
-      </span>
-    </span>
-  ) : (
-    <button
-      type="button"
+  return (
+    <span
       className={cn(
-        className,
-        "hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+        "flex h-8 min-w-28 max-w-60 items-center gap-1 rounded-md pr-1 text-xs",
+        status.needsUser ? "ring-2 ring-inset ring-warning" : "ring-1 ring-inset ring-border",
       )}
-      onClick={() => onFocusThread(threadRef)}
     >
-      {content}
-    </button>
+      {threadRef === null || gone ? (
+        <span className={cn(contentClassName, "text-muted-foreground")}>{content}</span>
+      ) : (
+        <button
+          type="button"
+          className={cn(
+            contentClassName,
+            "hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+          )}
+          onClick={() => onFocusThread(threadRef)}
+        >
+          {content}
+        </button>
+      )}
+      <Button variant="ghost" size="icon-xs" aria-label={gt`Close pane`} onClick={onClose}>
+        <XIcon />
+      </Button>
+    </span>
   );
 }

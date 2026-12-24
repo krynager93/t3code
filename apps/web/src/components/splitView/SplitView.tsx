@@ -20,10 +20,15 @@ import { useResizeDrag } from "../../hooks/useResizeDrag";
 import { observeResize } from "../../lib/observeResize";
 import { focusComposerOnNavigation } from "../../lib/terminalFocus";
 import { cn } from "../../lib/utils";
-import { updateSplitLayout, useSplitLayout, useSplitViewStore } from "../../splitViewStore";
+import {
+  awaitThreadInPane,
+  updateSplitLayout,
+  useSplitLayout,
+  useSplitViewStore,
+} from "../../splitViewStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { SplitChipStrip } from "./SplitChipStrip";
-import { closePaneAndFollow, splitPaneOrExplain } from "./splitPaneActions";
+import { closePaneAndFollow, splitPaneOrExplain, toggleSplitZoom } from "./splitPaneActions";
 import type { WindowEdges } from "./SplitPaneHeader";
 import { SplitThreadPane } from "./SplitThreadPane";
 import { useSplitViewCommands } from "./useSplitViewCommands";
@@ -77,13 +82,19 @@ function SplitPanes({
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement>(null);
   const tooSmall = useTooSmallFor(layout.root, rootRef);
+  const zoomed = useSplitViewStore((state) => state.zoomed);
+  const alone = tooSmall === true || zoomed;
 
   const focusThread = (threadRef: ScopedThreadRef, enterComposer = false) => {
     if (enterComposer) focusComposerOnNavigation(threadRef);
-    void navigate({
+    return navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(threadRef),
     });
+  };
+  const toggleZoom = async ({ id, threadRef }: SplitPane) => {
+    if (id !== layout.focusedPaneId && threadRef !== null) await focusThread(threadRef);
+    toggleSplitZoom();
   };
 
   const closePane = (paneId: string) => closePaneAndFollow({ routeRef, router, paneId });
@@ -93,7 +104,7 @@ function SplitPanes({
     panes.find((entry) => entry.pane.id === pane.id)?.number ?? 0;
   return (
     <div ref={rootRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {tooSmall ? (
+      {alone ? (
         <SplitChipStrip
           panes={panes.filter(({ pane }) => pane.id !== layout.focusedPaneId)}
           onFocusThread={focusThread}
@@ -106,8 +117,8 @@ function SplitPanes({
           <SplitNodeView
             node={layout.root}
             path={[]}
-            edges={{ top: !tooSmall, left: true, right: true }}
-            onlyPaneId={tooSmall ? layout.focusedPaneId : null}
+            edges={{ top: !alone, left: true, right: true }}
+            onlyPaneId={alone ? layout.focusedPaneId : null}
             updateLayout={(update) => updateSplitLayout(routeRef, update)}
             renderPane={(pane, edges) => (
               <SplitThreadPane
@@ -115,15 +126,18 @@ function SplitPanes({
                 number={numberOf(pane)}
                 edges={edges}
                 focused={pane.id === layout.focusedPaneId}
+                zoomed={zoomed}
                 focusedView={focusedView}
                 focusedTitle={focusedTitle}
                 shownThreads={shownThreads}
                 onFocusThread={focusThread}
+                onToggleZoom={tooSmall ? null : () => void toggleZoom(pane)}
+                onNewThreadShown={() => awaitThreadInPane(pane.id)}
                 onPickThread={(threadRef) => {
                   updateSplitLayout(routeRef, (current) =>
                     assignThread(current, pane.id, threadRef),
                   );
-                  focusThread(threadRef);
+                  void focusThread(threadRef);
                 }}
                 onSplit={(direction) =>
                   splitPaneOrExplain({ routeRef, direction, paneId: pane.id }, gt)
@@ -150,8 +164,8 @@ function useTooSmallFor(root: SplitNode, elementRef: RefObject<HTMLElement | nul
       const next = entry.contentRect.width < width || entry.contentRect.height < height;
       setTooSmall(next);
       // Every resize lands here, and each write renders the store's readers.
-      if (useSplitViewStore.getState().onlyFocusedDrawn !== next) {
-        useSplitViewStore.setState({ onlyFocusedDrawn: next });
+      if (useSplitViewStore.getState().tooSmall !== next) {
+        useSplitViewStore.setState({ tooSmall: next });
       }
     });
   }, [elementRef, width, height]);
@@ -177,7 +191,7 @@ function SplitNodeView({ node, ...props }: SplitNodeViewProps<SplitNode>) {
 }
 
 const nodeKey = (node: SplitNode): string =>
-  node.kind === "pane" ? node.id : `split:${nodeKey(node.children[0]!)}`;
+  node.kind === "pane" ? node.id : (node.id ?? `split:${nodeKey(node.children[0]!)}`);
 
 function SplitBranchView({
   node,

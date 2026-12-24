@@ -15,6 +15,8 @@ export type SplitPane = {
 };
 export type SplitBranch = {
   readonly kind: "split";
+  /** Absent in layouts stored before branches had ids. */
+  readonly id?: string | undefined;
   readonly direction: SplitDirection;
   readonly sizes: ReadonlyArray<number>;
   readonly children: ReadonlyArray<SplitNode>;
@@ -30,6 +32,7 @@ const SplitPaneSchema = Schema.Struct({
 
 const SplitBranchSchema = Schema.Struct({
   kind: Schema.Literal("split"),
+  id: Schema.optional(Schema.String),
   direction: Schema.Literals(["row", "column"]),
   sizes: Schema.Array(Schema.Finite.check(Schema.isGreaterThan(0))),
   children: Schema.Array(
@@ -129,6 +132,7 @@ export function splitPane(
   const added: SplitPane = { kind: "pane", id: newId, threadRef };
   let root = mapAt(layout.root, path, (pane) => ({
     kind: "split",
+    id: `split:${newId}`,
     direction,
     sizes: [0.5, 0.5],
     children: [pane, added],
