@@ -162,17 +162,17 @@ describe("deriveUsageMeter", () => {
     expect(meter?.nextResetAt).toBeNull();
   });
 
-  it("caps at three windows", () => {
+  it.each([
+    { used: [10, 10, 10, 10, 10], shown: ["1", "2", "3"] },
+    { used: [10, 5, 20, 0, 100], shown: ["1", "3", "5"] },
+  ])("caps at the three most used windows: $used", ({ used, shown }) => {
+    const windows = used.map((percent, i) => window(String(i + 1), String(i + 1), percent));
     const meter = deriveUsageMeter({
-      report: report(
-        account("a", "A", {
-          windows: ["1", "2", "3", "4", "5"].map((id) => window(id, id, 10)),
-        }),
-      ),
+      report: report(account("a", "A", { windows })),
       contextWindow: null,
       now: NOW,
     });
-    expect(meter?.windows.map(({ id }) => id)).toEqual(["1", "2", "3"]);
+    expect(meter?.windows.map(({ id }) => id)).toEqual(shown);
   });
 
   it("context only", () => {
